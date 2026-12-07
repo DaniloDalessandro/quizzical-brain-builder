@@ -345,7 +345,11 @@ O candidato escolheu o cargo: "{cargo}".
   A soma das disciplinas tem que bater com esse total. Não estime números que não estejam no edital (use 0).
 - Em cada disciplina, "peso" = pontos de cada questão dessa disciplina no quadro do cargo (coluna Peso).
 - Preencha também as regras da prova objetiva: "num_alternativas" (ex.: "4 alternativas (A, B, C e D)" → 4),
-  "duracao_minutos" do período do cargo (ex.: 4h → 240) e "pontuacao_minima" em pontos para não ser eliminado.
+  "duracao_minutos" do período do cargo (ex.: 4h → 240) com o trecho do edital em "duracao_trecho"
+  (se o edital não disser a duração, deixe null - nunca estime),
+  "pontuacao_minima" em pontos para não ser eliminado, ou "pontuacao_minima_percentual" quando o
+  edital der a nota mínima em % (ex.: "50% de acertos" → 50), e "regras_eliminatorias" com as outras
+  regras de eliminação da prova objetiva (ex.: "zerar qualquer disciplina elimina").
 - Os tópicos de cada disciplina vêm do conteúdo programático (normalmente em anexo):
   disciplinas comuns pelo bloco do nível de escolaridade do cargo; conhecimentos específicos
   pelo bloco com o nome do cargo. Não invente tópicos que não estejam no texto.
@@ -805,6 +809,28 @@ def problemas_estrutura(disciplines: list[dict], total: int) -> list[str]:
     return problemas
 
 
+def mensagem_estrutura_nao_conferida(cargo: str, problemas: list[str], total: int,
+                                     n_disciplinas: int = 0) -> str:
+    """
+    Motivo da recusa para o usuário. Quando nenhuma disciplina tem número de
+    questões no edital (ex.: Cebraspe, que só dá o total por bloco: "Conhecimentos
+    Básicos 50 itens, Específicos 70"), não adianta pedir o "edital completo".
+    """
+    sem_numero = [p for p in problemas if 'sem o número de questões' in p]
+    if n_disciplinas and len(sem_numero) >= n_disciplinas:
+        total_txt = f'{int(total)} questões' if int(total or 0) > 0 else 'o total de questões'
+        return (
+            f'O edital traz {total_txt} do cargo "{cargo}" só por bloco de conhecimentos e não diz '
+            'quantas questões cada disciplina tem. Sem esse número o simulado não teria a mesma '
+            'distribuição da prova, por isso não foi criado.'
+        )
+    return (
+        f'Não foi possível conferir o número de questões do cargo "{cargo}" no edital: '
+        f'{"; ".join(problemas)}. O simulado não foi criado para não ficar diferente da prova. '
+        'Envie o edital completo (com o quadro de provas, anexos e retificações) e tente novamente.'
+    )
+
+
 def _build_quadro_context(text: str, cargo: str, max_chars: int = 100_000) -> str:
     """Início do edital + trechos do quadro de provas e das menções ao cargo."""
     if len(text) <= max_chars:
@@ -874,12 +900,14 @@ class EditalCheckAgent:
             return ctx
 
         log.warning('edital_check_divergente', job_id=ctx.job_id, cargo=cargo, problemas=problemas)
+        total_visto = total
         for tentativa in range(1, _CHECK_ATTEMPTS + 1):
             quadro = self._ler_quadro(ctx, cargo)
             if not quadro:
                 continue
             discs  = self.aplicar_quadro(ctx.disciplines, quadro)
             total_q = int(quadro.get('total_questoes') or 0)
+            total_visto = max(total_visto, total_q)
             problemas = problemas_estrutura(discs, total_q)
             if not problemas:
                 ctx.disciplines = discs
@@ -890,11 +918,8 @@ class EditalCheckAgent:
             log.warning('edital_check_quadro_divergente', job_id=ctx.job_id, tentativa=tentativa,
                         problemas=problemas)
 
-        raise ValueError(
-            f'Não foi possível conferir o número de questões do cargo "{cargo}" no edital: '
-            f'{"; ".join(problemas)}. O simulado não foi criado para não ficar diferente da prova. '
-            'Envie o edital completo (com o quadro de provas, anexos e retificações) e tente novamente.'
-        )
+        raise ValueError(mensagem_estrutura_nao_conferida(cargo, problemas, total_visto,
+                                                          len(ctx.disciplines)))
 
     @staticmethod
     def aplicar_quadro(disciplines: list[dict], quadro: dict) -> list[dict]:
@@ -1116,6 +1141,121 @@ def _disc_words(disc_name: str) -> list[str]:
     return [w for w in words if w.lower() not in _DISC_STOPWORDS][:6]
 
 
+# ── Relevância das questões do banco ─────────────────────────────────────────
+# Teste com 3 editais (07/12/2026): o banco trazia questões de outro cargo
+# ("Conhecimentos Específicos" casava com qualquer cargo) e de lei orgânica de
+# outro município. Agora a questão do banco só entra se casar com o conteúdo
+# programático da disciplina e não citar outro município/órgão.
+
+_TOPIC_STOPWORDS = {
+    'sobre', 'entre', 'outros', 'outras', 'geral', 'gerais', 'nocoes', 'admini', 'nocao', 'concei',
+    'basico', 'basica', 'princi', 'aplica', 'legisl', 'federa', 'public', 'munici',
+    'estadu', 'nacion', 'brasil', 'caract', 'elemen', 'aspect', 'sistem', 'proces',
+    'estrut', 'organi', 'funcao', 'funcoe', 'funcio', 'atuali', 'altera', 'redaca',
+    'artigo', 'capitu', 'titulo', 'inciso', 'confor', 'acordo', 'seguin', 'assina',
+    'altern', 'corret', 'incorr', 'afirma', 'questa', 'texto', 'abaixo', 'acima',
+    'consid', 'respei', 'respec', 'quanto', 'segund', 'parte', 'forma', 'formas',
+    'tipos', 'modelo', 'objeti', 'especi', 'conhec', 'pratic', 'teoria', 'teoric',
+    'demais', 'normas', 'norma', 'regras', 'regra', 'termos', 'lei', 'leis',
+}
+
+_STEM_LEN = 6
+
+_DISC_LOCAL_RE = re.compile(
+    r'munic|lei organica|realidade|regional|estatuto d[oe]s? servidor'
+)
+
+_LUGAR_RE = re.compile(
+    r'(?i:munic[íi]pio|prefeitura(?:\s+municipal)?|c[âa]mara\s+municipal|'
+    r'lei\s+org[âa]nica(?:\s+do\s+munic[íi]pio)?)'
+    r'\s+(?i:de|do|da)\s+'
+    r"([A-ZÀ-Ý][\wÀ-ÿ'-]*(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ý][\wÀ-ÿ'-]*){0,4})"
+)
+
+_LUGAR_GENERICO = {
+    'prefeitura', 'municipal', 'municipio', 'camara', 'estado', 'governo', 'concurso', 'publico',
+    'edital', 'cargo', 'secretaria', 'gerais', 'geral', 'federal', 'estadual', 'universidade',
+    'instituto', 'fundacao', 'tribunal', 'regional', 'justica', 'conselho', 'policia', 'civil',
+    'militar', 'assembleia', 'legislativa', 'ministerio', 'banco', 'nacional', 'brasil', 'sao',
+    'santa', 'santo', 'processo', 'seletivo', 'abertura', 'especificos', 'conhecimentos',
+}
+
+
+def _tokens_lugar(s: str) -> set[str]:
+    return {t for t in _tokens_nome(s) if not t.isdigit() and len(t) > 2} - _LUGAR_GENERICO
+
+
+def _radicais(texto: str) -> set[str]:
+    """Radicais (6 primeiras letras, sem acento) das palavras significativas."""
+    out = set()
+    for w in _norm_nome(texto).split():
+        if len(w) < 5 or w.isdigit():
+            continue
+        r = w[:_STEM_LEN]
+        if r not in _TOPIC_STOPWORDS:
+            out.add(r)
+    return out
+
+
+def disciplina_generica(nome: str) -> bool:
+    """'Conhecimentos Específicos', 'Conhecimentos Gerais': o nome não diz o conteúdo."""
+    return not _disc_words(nome)
+
+
+def disciplina_local(nome: str, lugares: str = '') -> bool:
+    """Legislação municipal, realidade local etc.: o banco tem a de outros lugares."""
+    n = _norm_nome(nome)
+    if _DISC_LOCAL_RE.search(n):
+        return True
+    lugar = _tokens_lugar(lugares)
+    return bool(lugar and (_tokens_nome(nome) & lugar))
+
+
+def cita_outro_lugar(texto: str, lugares: str) -> bool:
+    """A questão cita município/prefeitura/câmara/lei orgânica que não é a do edital."""
+    permitidos = _tokens_nome(lugares)
+    for m in _LUGAR_RE.finditer(texto or ''):
+        citado = _tokens_lugar(m.group(1))
+        if citado and not citado <= permitidos:
+            return True
+    return False
+
+
+def questao_relevante(texto_questao: str, disc_name: str, topics: list[str]) -> bool:
+    """
+    A questão do banco trata do conteúdo programático da disciplina?
+    Exige pelo menos 2 radicais em comum com os tópicos (1 se a lista for curta).
+    Sem tópicos, só vale para disciplina com nome específico.
+    """
+    alvo = set()
+    for t in topics or []:
+        alvo |= _radicais(t)
+    if not alvo:
+        return not disciplina_generica(disc_name)
+    comuns = alvo & _radicais(texto_questao)
+    return len(comuns) >= (1 if len(alvo) <= 3 else 2)
+
+
+def _texto_para_relevancia(q) -> str:
+    partes = [getattr(q, 'text', '') or '']
+    try:
+        partes.extend(t.name for t in q.tags.all())
+    except Exception:
+        pass
+    disc = getattr(q, 'discipline', None)
+    if disc is not None:
+        partes.append(getattr(disc, 'name', '') or '')
+    return ' '.join(partes)
+
+
+def _lugares_do_edital(ctx: AgentContext) -> str:
+    a = ctx.analysis or {}
+    return ' '.join(filter(None, [
+        a.get('orgao', ''), a.get('concurso', ''), ctx.localidade_hint,
+        (ctx.edital_metadata or {}).get('orgao', '') if isinstance(ctx.edital_metadata, dict) else '',
+    ]))
+
+
 class BankSearchAgent:
     """
     Agente 7 - Busca questões no banco existente.
@@ -1124,22 +1264,37 @@ class BankSearchAgent:
       1. RAG via QuestionKnowledgeBase (PgVector ou coseno)
       2. ORM por disciplina + banca preferida
       3. ORM por palavras-chave dos tópicos
+
+    Toda questão encontrada passa pelo filtro de relevância: tem que casar com o
+    conteúdo programático da disciplina e não citar outro município/órgão.
+    Disciplinas locais (legislação municipal, realidade regional) e genéricas sem
+    tópicos não usam o banco: o que faltar é gerado.
     """
     name = 'BankSearchAgent'
+
+    # Quantas candidatas buscar por vaga (o filtro de relevância descarta parte)
+    _POOL = 6
 
     def __init__(self, knowledge_base=None) -> None:
         self._kb = knowledge_base
 
     def run(self, ctx: AgentContext) -> AgentContext:
         used_ids: set = set()
+        lugares = _lugares_do_edital(ctx)
 
         for disc in ctx.disciplines:
             name   = (disc.get('name') or '').strip()
             needed = max(1, disc.get('question_count') or 5)
             topics = disc.get('topics') or []
 
+            if disciplina_local(name, lugares) or (disciplina_generica(name) and not topics):
+                log.info('bank_search_pulado', job_id=ctx.job_id, discipline=name,
+                         motivo='local' if disciplina_local(name, lugares) else 'generica_sem_topicos')
+                ctx.bank_found[name] = []
+                continue
+
             found = self._search_disc(name, topics, ctx.banca_name, needed, used_ids,
-                                      n_alt=ctx.num_alternativas)
+                                      n_alt=ctx.num_alternativas, lugares=lugares)
             used_ids.update(q.id for q in found)
             ctx.bank_found[name] = found
 
@@ -1147,6 +1302,13 @@ class BankSearchAgent:
         log.info('bank_search_done', job_id=ctx.job_id, found=total,
                  needed=ctx.total_needed, gap=ctx.gap)
         return ctx
+
+    @staticmethod
+    def aceita(q, disc_name: str, topics: list[str], lugares: str) -> bool:
+        texto = _texto_para_relevancia(q)
+        if lugares and cita_outro_lugar(getattr(q, 'text', '') or '', lugares):
+            return False
+        return questao_relevante(texto, disc_name, topics)
 
     def _search_disc(
         self,
@@ -1156,6 +1318,7 @@ class BankSearchAgent:
         needed:     int,
         used_ids:   set,
         n_alt:      int = 5,
+        lugares:    str = '',
     ) -> list:
         from django.db.models import Count, Q
         from quizzes.models import Question
@@ -1166,57 +1329,59 @@ class BankSearchAgent:
 
         results:   list = []
         found_ids: set  = set(used_ids)
+        pool = needed * self._POOL
+
+        def adicionar(candidatas) -> None:
+            for q in candidatas:
+                if len(results) >= needed:
+                    return
+                if q.id in found_ids:
+                    continue
+                found_ids.add(q.id)
+                if self.aceita(q, disc_name, topics, lugares):
+                    results.append(q)
+
+        def _qs(filtro):
+            return (
+                _com_n_alt(Question.objects.filter(is_active=True).filter(filtro))
+                .exclude(id__in=found_ids)
+                .distinct()
+                .select_related('discipline', 'banca')
+                .prefetch_related('options', 'tags')
+            )
 
         # 1. RAG via Knowledge Base (PgVector ou coseno)
         if self._kb and self._kb.available:
             semantic = self._kb.search(
                 discipline  = disc_name,
                 topics      = topics,
-                needed      = needed,
+                needed      = pool,
                 exclude_ids = found_ids,
                 banca_name  = banca_name,
             )
-            semantic = [q for q in semantic if len(q.options.all()) == n_alt]
-            results.extend(semantic)
-            found_ids.update(q.id for q in semantic)
+            adicionar([q for q in semantic if len(q.options.all()) == n_alt])
+
+        # Disciplina genérica ("Conhecimentos Específicos"): o nome casa com
+        # questões de qualquer cargo, então só a busca por tópicos vale.
+        por_nome = not disciplina_generica(disc_name)
 
         # 2. ORM - mesma banca
-        if len(results) < needed:
-            gap     = needed - len(results)
-            base_qs = _com_n_alt(
-                Question.objects
-                .filter(is_active=True, discipline__name__icontains=disc_name)
-                .exclude(id__in=found_ids)
-                .select_related('discipline', 'banca')
-                .prefetch_related('options')
-            )
-            if banca_name and banca_name.lower() not in ('não identificado', 'n/a', ''):
-                banca_qs = list(base_qs.filter(banca__name__icontains=banca_name)[:gap])
-                results.extend(banca_qs)
-                found_ids.update(q.id for q in banca_qs)
+        if por_nome and len(results) < needed and banca_name and \
+                banca_name.lower() not in ('não identificado', 'n/a', ''):
+            adicionar(_qs(Q(discipline__name__icontains=disc_name, banca__name__icontains=banca_name))[:pool])
 
         # 3. ORM - qualquer questão da disciplina
-        if len(results) < needed:
-            gap  = needed - len(results)
-            rest = list(
-                _com_n_alt(Question.objects
-                .filter(is_active=True, discipline__name__icontains=disc_name))
-                .exclude(id__in=found_ids)
-                .select_related('discipline', 'banca')
-                .prefetch_related('options')
-                [:gap]
-            )
-            results.extend(rest)
-            found_ids.update(q.id for q in rest)
+        if por_nome and len(results) < needed:
+            adicionar(_qs(Q(discipline__name__icontains=disc_name))[:pool])
 
-        # 4. Palavras-chave dos tópicos - só em disciplinas com nome parecido.
+        # 4. Palavras-chave dos tópicos - só em disciplinas com nome parecido
+        # (em genéricas, em qualquer disciplina: o filtro de relevância decide).
         # Sem esse filtro a busca varria o banco inteiro: em HML, "Raciocínio
         # Lógico-Matemático" puxou questões de Python ("estruturas", "sequências").
         disc_q = Q()
         for word in _disc_words(disc_name):
             disc_q |= Q(discipline__name__icontains=word)
-        if len(results) < needed and topics and disc_q:
-            gap     = needed - len(results)
+        if len(results) < needed and topics and (disc_q or not por_nome):
             topic_q = Q()
             for topic in topics[:10]:
                 words = [w for w in re.split(r'\W+', topic) if len(w) > 3][:4]
@@ -1224,16 +1389,7 @@ class BankSearchAgent:
                     topic_q |= Q(text__icontains=word)
                     topic_q |= Q(tags__name__icontains=word)
             if topic_q:
-                extra = list(
-                    _com_n_alt(Question.objects
-                    .filter(is_active=True).filter(disc_q).filter(topic_q))
-                    .exclude(id__in=found_ids)
-                    .distinct()
-                    .select_related('discipline', 'banca')
-                    .prefetch_related('options')
-                    [:gap]
-                )
-                results.extend(extra)
+                adicionar(_qs(disc_q & topic_q if disc_q else topic_q)[:pool])
 
         return results[:needed]
 
@@ -1742,6 +1898,35 @@ def _peso_valido(valor) -> float:
     return peso if 0 < peso <= 10 else 1.0
 
 
+def _num(v) -> float | None:
+    try:
+        return float(v) if v is not None and v != '' else None
+    except (TypeError, ValueError):
+        return None
+
+
+def duracao_tem_fonte(trecho: str, edital_text: str, duracao: int | None = None) -> bool:
+    """
+    A duração tem fonte no edital? Vale o trecho citado (se existir no texto) ou,
+    na falta dele, a duração escrita perto de "duração" no edital.
+    """
+    edital = _norm_nome(edital_text)
+    t = _norm_nome(trecho)
+    if len(t) >= 8 and re.search(r'\d', t) and re.search(r'hora|min|\dh', t) and t in edital:
+        return True
+    if not duracao:
+        return False
+    formas = [rf'\b{duracao}\s*min']
+    h, m = divmod(int(duracao), 60)
+    if m == 0:
+        formas.append(rf'\b{h}\s*(?:\w+\s+)?(?:h\b|horas?\b)')
+    else:
+        formas.append(rf'\b{h}\s*h\s*{m:02d}')
+        formas.append(rf'\b{h}\s*(?:\w+\s+)?horas?\s+e\s+{m}\b')
+    perto = rf'dura\w*\W+(?:\w+\W+){{0,25}}?(?:{"|".join(formas)})'
+    return re.search(perto, edital) is not None
+
+
 def regras_do_edital(ctx: AgentContext, disc_summary: list[dict]) -> dict:
     """
     Regras da prova objetiva lidas do edital, para gravar no simulado:
@@ -1751,26 +1936,34 @@ def regras_do_edital(ctx: AgentContext, disc_summary: list[dict]) -> dict:
     total = sum(d['total'] * d.get('peso', 1.0) for d in disc_summary)
     a = ctx.analysis or {}
 
-    minima = a.get('pontuacao_minima')
-    try:
-        minima = float(minima) if minima is not None else None
-    except (TypeError, ValueError):
-        minima = None
+    minima = _num(a.get('pontuacao_minima'))
     if minima is not None and not (0 < minima <= total):
         minima = None
+    if minima is None:
+        # "50% de acertos/dos pontos" → converte para pontos do simulado
+        pct = _num(a.get('pontuacao_minima_percentual'))
+        if pct is not None and 0 < pct <= 100:
+            minima = round(total * pct / 100, 2)
+            if float(minima).is_integer():
+                minima = int(minima)
 
-    duracao = a.get('duracao_minutos')
-    try:
-        duracao = int(duracao) if duracao else None
-    except (TypeError, ValueError):
-        duracao = None
+    duracao = _num(a.get('duracao_minutos'))
+    duracao = int(duracao) if duracao else None
     if duracao is not None and not (10 <= duracao <= 600):
         duracao = None
+    # Sem o trecho do edital que diz a duração, não vale (o modelo inventava 4h)
+    if duracao is not None and not duracao_tem_fonte(a.get('duracao_trecho') or '', ctx.edital_text or '', duracao):
+        log.warning('duracao_sem_fonte', job_id=ctx.job_id, duracao=duracao)
+        duracao = None
+
+    eliminatorias = [str(r).strip()[:200] for r in (a.get('regras_eliminatorias') or [])
+                     if str(r).strip()][:5]
 
     return {
         'num_alternativas': ctx.num_alternativas,
         'duracao_minutos':  duracao,
         'pontuacao_minima': minima,
+        'regras_eliminatorias': eliminatorias,
         'pontuacao_total':  int(total) if float(total).is_integer() else round(total, 2),
         'pesos':            {d['name']: d.get('peso', 1.0) for d in disc_summary},
         'questoes':         {d['name']: d['total'] for d in disc_summary},
@@ -1808,6 +2001,7 @@ class AssemblerAgent:
             disc_summary:  list = []
             used_ids:      set  = set()
             pesos_questoes: dict = {}
+            discs_questoes: dict = {}
 
             for disc in ctx.disciplines:
                 name     = (disc.get('name') or '').strip()
@@ -1840,6 +2034,7 @@ class AssemblerAgent:
                     )
                 all_questions.extend(disc_total)
                 pesos_questoes.update({q.id: peso for q in disc_total})
+                discs_questoes.update({q.id: disc_obj for q in disc_total})
                 disc_summary.append({
                     'name':          name,
                     'peso':          peso,
@@ -1922,6 +2117,7 @@ class AssemblerAgent:
                 QuizQuestion.objects.create(
                     quiz=quiz, question=question, order_index=idx,
                     peso=pesos_questoes.get(question.id, 1.0),
+                    discipline=discs_questoes.get(question.id),
                 )
 
             # ── Localidade escolhida pelo usuário ──────────────────────────────

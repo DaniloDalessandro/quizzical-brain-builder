@@ -1,0 +1,155 @@
+"""
+Achados do teste com 3 editais em HML (07/12/2026).
+
+- Vunesp/Paulínia: nota mínima "50% de acertos" não virava pontos; questão
+  do banco citava a Lei Orgânica de São Miguel do Araguaia.
+- FGV/São José dos Campos (Analista Contábil): "Conhecimentos Específicos"
+  puxava do banco questões de outro cargo; duração de 240 min sem fonte no edital.
+- Cebraspe/FUB: edital sem número de itens por disciplina recebia a mensagem
+  "envie o edital completo", que não resolve nada.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from agents.core.context import AgentContext
+from agents.simulado import agents as A
+
+from .factories import DisciplineFactory, QuestionFactory
+
+
+def _ctx(edital_text: str = '', **analysis) -> AgentContext:
+    ctx = AgentContext(job_id='t', job_db_id=None, user_id=None, edital_text=edital_text,
+                       cargo_hint='Agente Administrativo', memory=None)
+    ctx.analysis = analysis
+    return ctx
+
+
+DISC = [{'name': 'X', 'peso': 1.0, 'total': 40}]
+
+
+class TestNotaMinimaPercentual:
+    def test_percentual_vira_pontos(self):
+        r = A.regras_do_edital(_ctx(pontuacao_minima_percentual=50), DISC)
+        assert r['pontuacao_minima'] == 20
+
+    def test_pontos_tem_prioridade(self):
+        r = A.regras_do_edital(_ctx(pontuacao_minima=25, pontuacao_minima_percentual=50), DISC)
+        assert r['pontuacao_minima'] == 25
+
+    def test_percentual_invalido(self):
+        r = A.regras_do_edital(_ctx(pontuacao_minima_percentual=150), DISC)
+        assert r['pontuacao_minima'] is None
+
+    def test_regras_eliminatorias(self):
+        r = A.regras_do_edital(_ctx(regras_eliminatorias=['Zerar qualquer disciplina elimina', ' ']), DISC)
+        assert r['regras_eliminatorias'] == ['Zerar qualquer disciplina elimina']
+
+
+class TestDuracaoComFonte:
+    def test_sem_fonte_no_edital_fica_sem_tempo(self):
+        r = A.regras_do_edital(_ctx('As provas serão aplicadas em 10/05/2026.', duracao_minutos=240), DISC)
+        assert r['duracao_minutos'] is None
+
+    def test_trecho_citado_que_existe(self):
+        texto = 'A Prova Objetiva terá duração de 3h30min, incluído o tempo do cartão.'
+        r = A.regras_do_edital(_ctx(texto, duracao_minutos=210,
+                                    duracao_trecho='terá duração de 3h30min'), DISC)
+        assert r['duracao_minutos'] == 210
+
+    def test_trecho_inventado_nao_vale_mas_texto_confirma(self):
+        texto = 'A prova objetiva terá a duração de 3 (três) horas.'
+        assert A.duracao_tem_fonte('duração de 180 minutos', texto, 180)
+        assert not A.duracao_tem_fonte('duração de 4 horas', texto, 240)
+
+    def test_formatos(self):
+        assert A.duracao_tem_fonte('', 'Duração da prova: 4h', 240)
+        assert A.duracao_tem_fonte('', 'com duração máxima de 150 minutos', 150)
+        assert A.duracao_tem_fonte('', 'duração de 2 horas e 30 minutos', 150)
+        assert not A.duracao_tem_fonte('', 'carga horária de 40 horas semanais', 40 * 60 // 10)
+
+
+class TestMensagemCebraspe:
+    def test_sem_numero_por_disciplina(self):
+        problemas = [
+            'a disciplina "Língua Portuguesa" está sem o número de questões',
+            'a disciplina "Administração" está sem o número de questões',
+            'o total de questões da prova objetiva não foi encontrado',
+        ]
+        msg = A.mensagem_estrutura_nao_conferida('Administrador', problemas, 120, 2)
+        assert 'por bloco' in msg
+        assert '120 questões' in msg
+        assert 'edital completo' not in msg
+
+    def test_outros_problemas_mantem_mensagem(self):
+        msg = A.mensagem_estrutura_nao_conferida(
+            'X', ['a soma das disciplinas (38) não bate com o total da prova (40)'], 40, 3)
+        assert 'edital completo' in msg
+
+
+class TestRelevanciaDoBanco:
+    TOPICOS_CONTABEIS = [
+        'Contabilidade Pública: conceito, objeto e campo de aplicação',
+        'Plano de Contas Aplicado ao Setor Público (PCASP)',
+        'Demonstrações contábeis: balanço patrimonial, balanço orçamentário',
+        'Receita e despesa orçamentária: estágios',
+    ]
+
+    def test_questao_de_outro_cargo_fica_fora(self):
+        texto = 'Segundo a Lei nº 8.666/1993, a modalidade de licitação pregão aplica-se a bens comuns.'
+        assert not A.questao_relevante(texto, 'Conhecimentos Específicos', self.TOPICOS_CONTABEIS)
+
+    def test_questao_do_conteudo_entra(self):
+        texto = 'No balanço orçamentário, a receita orçamentária prevista é comparada com a realizada.'
+        assert A.questao_relevante(texto, 'Conhecimentos Específicos', self.TOPICOS_CONTABEIS)
+
+    def test_generica_sem_topicos(self):
+        assert A.disciplina_generica('Conhecimentos Específicos')
+        assert not A.disciplina_generica('Língua Portuguesa')
+        assert not A.questao_relevante('qualquer coisa', 'Conhecimentos Específicos', [])
+        assert A.questao_relevante('qualquer coisa', 'Língua Portuguesa', [])
+
+    def test_disciplina_local(self):
+        lugares = 'Prefeitura Municipal de Paulínia Concurso 01/2026 Paulínia/SP'
+        assert A.disciplina_local('Legislação Municipal', lugares)
+        assert A.disciplina_local('Conhecimentos sobre Paulínia', lugares)
+        assert A.disciplina_local('Realidade Étnica, Social e Econômica de Goiás', lugares)
+        assert not A.disciplina_local('Língua Portuguesa', lugares)
+        assert not A.disciplina_local('Noções de Direito Administrativo', lugares)
+
+    def test_cita_outro_municipio(self):
+        lugares = 'Prefeitura Municipal de Paulínia'
+        q = 'De acordo com a Lei Orgânica do Município de São Miguel do Araguaia, compete ao Prefeito...'
+        assert A.cita_outro_lugar(q, lugares)
+        assert not A.cita_outro_lugar('A Lei Orgânica do Município de Paulínia determina...', lugares)
+        assert not A.cita_outro_lugar('Um servidor do município de forma geral...', lugares)
+        assert A.cita_outro_lugar('A Câmara Municipal de São José dos Campos aprovou...', lugares)
+
+
+@pytest.mark.django_db
+class TestBankSearchFiltra:
+    def _q(self, disc, texto):
+        q = QuestionFactory(discipline=disc, text=texto)
+        return q
+
+    def test_especificos_nao_traz_outro_cargo_nem_outro_municipio(self):
+        disc = DisciplineFactory(name='Conhecimentos Específicos')
+        bom = self._q(disc, 'No balanço orçamentário, a receita orçamentária prevista é comparada com a realizada.')
+        self._q(disc, 'Segundo a Lei de Licitações, o pregão aplica-se a bens e serviços comuns.')
+        self._q(disc, 'Pela Lei Orgânica do Município de São Miguel do Araguaia, a receita orçamentária e o balanço orçamentário...')
+        n_alt = bom.options.count()
+        topicos = TestRelevanciaDoBanco.TOPICOS_CONTABEIS
+        achadas = A.BankSearchAgent()._search_disc(
+            'Conhecimentos Específicos', topicos, '', 5, set(), n_alt=n_alt,
+            lugares='Prefeitura de São José dos Campos')
+        assert [q.id for q in achadas] == [bom.id]
+
+    def test_disciplina_local_pula_o_banco(self):
+        disc = DisciplineFactory(name='Legislação Municipal')
+        self._q(disc, 'Lei Orgânica: competências do Prefeito e da Câmara.')
+        ctx = _ctx(orgao='Prefeitura Municipal de Paulínia')
+        ctx.disciplines = [{'name': 'Legislação Municipal', 'question_count': 5,
+                            'topics': ['Lei Orgânica do Município']}]
+        A.BankSearchAgent().run(ctx)
+        assert ctx.bank_found['Legislação Municipal'] == []

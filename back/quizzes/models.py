@@ -275,6 +275,15 @@ class QuizQuestion(models.Model):
     question    = models.ForeignKey(Question, on_delete=models.CASCADE, related_name='quiz_questions')
     order_index = models.PositiveIntegerField(default=0)
     peso        = models.FloatField(default=1.0, help_text='Pontos que esta questão vale (peso da disciplina no edital).')
+    discipline  = models.ForeignKey(
+        'Discipline', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Disciplina do edital em que a questão entra neste simulado (questão do banco pode ter outro nome).',
+    )
+
+    @property
+    def discipline_name(self):
+        d = self.discipline or self.question.discipline
+        return d.name if d else None
 
     class Meta:
         ordering        = ['order_index']
