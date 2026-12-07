@@ -75,13 +75,39 @@ class EditalAnalysis(BaseModel):
     )
     duracao_minutos: Optional[int] = Field(
         default=None,
-        description="Duração da prova objetiva do cargo, em minutos (ex.: 4h → 240). Null se não informado.",
+        description=(
+            "Duração da prova objetiva do cargo, em minutos (ex.: 4h → 240), SÓ se o edital disser. "
+            "Null se o edital não informar - nunca estime."
+        ),
+    )
+    duracao_trecho: str = Field(
+        default="",
+        description=(
+            "Trecho do edital, copiado literalmente, que informa a duração da prova "
+            "(ex.: 'A prova objetiva terá duração de 3 horas'). Vazio se não houver."
+        ),
     )
     pontuacao_minima: Optional[float] = Field(
         default=None,
         description=(
             "Pontuação mínima na prova objetiva para não ser eliminado, em PONTOS "
-            "(ex.: 'mínimo de 50 pontos' → 50; '50% dos pontos' de 100 → 50). Null se não informado."
+            "(ex.: 'mínimo de 50 pontos' → 50). Se o edital der a nota mínima em PERCENTUAL, deixe null "
+            "e preencha pontuacao_minima_percentual. Null se não informado."
+        ),
+    )
+    pontuacao_minima_percentual: Optional[float] = Field(
+        default=None,
+        description=(
+            "Nota mínima da prova objetiva quando o edital a dá em percentual "
+            "(ex.: 'acertar no mínimo 50% das questões' → 50). Null se não informado."
+        ),
+    )
+    regras_eliminatorias: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Regras de PONTUAÇÃO que eliminam na prova objetiva, além da nota mínima "
+            "(ex.: 'zerar qualquer disciplina elimina', 'mínimo de 30% em cada disciplina'). "
+            "NÃO inclua regras de conduta (faltar, documento, celular, horário). Lista vazia se não houver."
         ),
     )
     disciplines_por_cargo: dict[str, list[DisciplineInfo]] = Field(

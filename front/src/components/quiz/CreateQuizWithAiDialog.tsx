@@ -1552,7 +1552,7 @@ export function CreateQuizWithAiDialog({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
                       { icon: BookOpen,  label: 'Total',     value: report.total_questoes,  color: 'text-gray-900' },
-                      { icon: BarChart3, label: 'Aderência', value: `${report.aderencia_pct}%`, color: report.aderencia_pct >= 80 ? 'text-emerald-600' : 'text-amber-600' },
+                      { icon: BarChart3, label: 'Do edital', value: `${report.total_questoes}/${report.total_declarado || report.total_questoes}`, color: report.total_questoes === (report.total_declarado || report.total_questoes) ? 'text-emerald-600' : 'text-amber-600' },
                       { icon: FileText,  label: 'Do banco',  value: report.total_banco,     color: 'text-blue-600' },
                       { icon: Sparkles,  label: 'Geradas',   value: report.total_geradas,   color: 'text-violet-600' },
                     ].map(k => (
@@ -1595,7 +1595,7 @@ export function CreateQuizWithAiDialog({
                               <r.icon className="h-3 w-3" />
                               <span className="text-xs">{r.label}</span>
                             </div>
-                            <span className="font-medium text-gray-900 text-right text-xs truncate">{r.value}</span>
+                            <span className="font-medium text-gray-900 text-right text-xs break-words min-w-0">{r.value}</span>
                           </div>
                         ))}
                     </div>

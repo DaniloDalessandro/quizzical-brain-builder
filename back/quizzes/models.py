@@ -7,6 +7,19 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 
+def unique_slug(manager, text: str, max_length: int = 500, exclude_pk=None) -> str:
+    """Slug a partir do texto, com sufixo -2, -3... se já existir."""
+    base = (slugify(text or '') or 'item')[:max_length - 6]
+    slug, n = base, 2
+    qs = manager.all()
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    while qs.filter(slug=slug).exists():
+        slug = f'{base}-{n}'
+        n += 1
+    return slug
+
+
 # ─── Soft-delete manager ─────────────────────────────────────────────────────
 
 class SoftDeleteManager(models.Manager):
@@ -275,6 +288,15 @@ class QuizQuestion(models.Model):
     question    = models.ForeignKey(Question, on_delete=models.CASCADE, related_name='quiz_questions')
     order_index = models.PositiveIntegerField(default=0)
     peso        = models.FloatField(default=1.0, help_text='Pontos que esta questão vale (peso da disciplina no edital).')
+    discipline  = models.ForeignKey(
+        'Discipline', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Disciplina do edital em que a questão entra neste simulado (questão do banco pode ter outro nome).',
+    )
+
+    @property
+    def discipline_name(self):
+        d = self.discipline or self.question.discipline
+        return d.name if d else None
 
     class Meta:
         ordering        = ['order_index']
@@ -462,6 +484,13 @@ class Discipline(models.Model):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        # O cadastro não envia slug: sem isto a disciplina era gravada com slug
+        # vazio e a segunda criação quebrava no índice único (HTTP 500).
+        if not self.slug:
+            self.slug = unique_slug(Discipline.all_objects, self.name, exclude_pk=self.pk)
+        super().save(*args, **kwargs)
 
     def soft_delete(self):
         """Marca como deletado sem remover do banco."""

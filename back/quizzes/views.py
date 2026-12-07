@@ -2,6 +2,7 @@ import logging
 import random
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q, Sum
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -328,7 +329,7 @@ class QuizExportView(APIView):
 
         quiz_questions = (
             quiz.quiz_questions
-            .select_related('question', 'question__banca', 'question__discipline')
+            .select_related('question', 'question__banca', 'question__discipline', 'discipline')
             .prefetch_related('question__options')
             .order_by('order_index')
         )
@@ -353,7 +354,7 @@ class QuizExportView(APIView):
                 'image':        image_url,
                 'type':         q.type,
                 'order_index':  qq.order_index,
-                'discipline_name': q.discipline.name if q.discipline else None,
+                'discipline_name': qq.discipline_name,
                 'banca_name':   q.banca.name  if q.banca  else None,
                 'banca_sigla':  q.banca.sigla if q.banca  else None,
                 'explanation':  getattr(q, 'explanation', None) or getattr(q, 'comment', None),
@@ -530,6 +531,20 @@ class QuizLocalityDetailView(APIView):
 
 # ─── Banco de questões ────────────────────────────────────────────────────────
 
+def _salvar_imagem(question, request) -> None:
+    if request.FILES.get('image'):
+        question.image = request.FILES['image']
+        question.save(update_fields=['image'])
+
+
+def _erro_imagem(criada: bool):
+    logger.exception('question_image_save_failed')
+    detalhe = ('Não foi possível salvar a imagem no servidor. A questão não foi alterada.'
+               if criada else
+               'Não foi possível salvar a imagem no servidor. A questão não foi criada.')
+    return Response({'detail': detalhe}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
 class QuestionBankView(APIView):
     """
     GET  /api/simulados/questions/
@@ -575,10 +590,14 @@ class QuestionBankView(APIView):
         serializer = QuestionCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        question = serializer.save(created_by=request.user)
-        if request.FILES.get('image'):
-            question.image = request.FILES['image']
-            question.save(update_fields=['image'])
+        # Tudo ou nada: antes a pergunta e as alternativas ficavam gravadas
+        # mesmo quando o arquivo da imagem não era salvo (ENEM 2025, Q136/Q140).
+        try:
+            with transaction.atomic():
+                question = serializer.save(created_by=request.user)
+                _salvar_imagem(question, request)
+        except OSError:
+            return _erro_imagem(criada=False)
         return Response(QuestionSerializer(question).data, status=status.HTTP_201_CREATED)
 
 
@@ -617,10 +636,12 @@ class QuestionDetailView(APIView):
         serializer = QuestionCreateSerializer(q, data=request.data, partial=True)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save(updated_by=request.user)
-        if request.FILES.get('image'):
-            q.image = request.FILES['image']
-            q.save(update_fields=['image'])
+        try:
+            with transaction.atomic():
+                serializer.save(updated_by=request.user)
+                _salvar_imagem(q, request)
+        except OSError:
+            return _erro_imagem(criada=True)
         return Response(QuestionSerializer(serializer.instance).data)
 
     def delete(self, request, question_id):
@@ -1365,7 +1386,7 @@ class ParticipationGabaritoView(APIView):
 
         quiz_questions = (
             participation.quiz.quiz_questions
-            .select_related('question', 'question__discipline')
+            .select_related('question', 'question__discipline', 'discipline')
             .prefetch_related('question__options')
             .order_by('order_index')
         )
@@ -1385,7 +1406,7 @@ class ParticipationGabaritoView(APIView):
                 'question_text':        q.text,
                 'question_image':       q.image.url if q.image else None,
                 'question_order':       qq.order_index + 1,
-                'discipline_name':      q.discipline.name if q.discipline_id else None,
+                'discipline_name':      qq.discipline_name,
                 'selected_option_id':   str(ua.selected_option_id)  if ua and ua.selected_option_id else None,
                 'selected_option_text': ua.selected_option.text      if ua and ua.selected_option   else None,
                 'correct_option_id':    str(correct_opt.id)          if correct_opt                 else None,

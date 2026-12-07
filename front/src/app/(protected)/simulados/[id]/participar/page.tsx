@@ -38,7 +38,7 @@ interface QuizInfo {
   disciplines: { discipline_id: string; discipline_name: string; question_count: number; peso?: number }[];
   total_points?: number;
   nota_minima?: number | null;
-  regras_edital?: { num_alternativas?: number; duracao_minutos?: number | null; pontuacao_minima?: number | null } | null;
+  regras_edital?: { num_alternativas?: number; duracao_minutos?: number | null; pontuacao_minima?: number | null; regras_eliminatorias?: string[] } | null;
 }
 
 interface QuizOption  { id: string; text: string; order_index: number }
@@ -344,6 +344,7 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
       ...(quizInfo.nota_minima != null
         ? [`Nota mínima do edital: ${fmtPts(quizInfo.nota_minima)} pontos para não ser eliminado.`]
         : []),
+      ...(quizInfo.regras_edital?.regras_eliminatorias ?? []).map(r => `Regra do edital: ${r}`),
       'Você pode navegar livremente entre as questões antes de finalizar.',
       'Após confirmar o envio, não será possível alterar respostas.',
       ...(quizInfo.time_limit_minutes ? ['Envio automático ao esgotar o tempo.'] : []),
