@@ -349,7 +349,8 @@ O candidato escolheu o cargo: "{cargo}".
   (se o edital não disser a duração, deixe null - nunca estime),
   "pontuacao_minima" em pontos para não ser eliminado, ou "pontuacao_minima_percentual" quando o
   edital der a nota mínima em % (ex.: "50% de acertos" → 50), e "regras_eliminatorias" com as outras
-  regras de eliminação da prova objetiva (ex.: "zerar qualquer disciplina elimina").
+  regras de PONTUAÇÃO que eliminam na prova objetiva (ex.: "zerar qualquer disciplina elimina");
+  regras de conduta (faltar, documento, celular) não entram.
 - Os tópicos de cada disciplina vêm do conteúdo programático (normalmente em anexo):
   disciplinas comuns pelo bloco do nível de escolaridade do cargo; conhecimentos específicos
   pelo bloco com o nome do cargo. Não invente tópicos que não estejam no texto.
@@ -1221,10 +1222,10 @@ def cita_outro_lugar(texto: str, lugares: str) -> bool:
     return False
 
 
-def questao_relevante(texto_questao: str, disc_name: str, topics: list[str]) -> bool:
+def questao_relevante(texto_questao: str, disc_name: str, topics: list[str], minimo: int = 2) -> bool:
     """
     A questão do banco trata do conteúdo programático da disciplina?
-    Exige pelo menos 2 radicais em comum com os tópicos (1 se a lista for curta).
+    Exige pelo menos `minimo` radicais em comum com os tópicos (1 se a lista for curta).
     Sem tópicos, só vale para disciplina com nome específico.
     """
     alvo = set()
@@ -1233,7 +1234,31 @@ def questao_relevante(texto_questao: str, disc_name: str, topics: list[str]) -> 
     if not alvo:
         return not disciplina_generica(disc_name)
     comuns = alvo & _radicais(texto_questao)
-    return len(comuns) >= (1 if len(alvo) <= 3 else 2)
+    return len(comuns) >= (1 if len(alvo) <= 3 else minimo)
+
+
+def _nome_disciplina(q) -> str:
+    disc = getattr(q, 'discipline', None)
+    return (getattr(disc, 'name', '') or '') if disc is not None else ''
+
+
+def mesma_disciplina_do_banco(disc_edital: str, disc_questao: str) -> bool:
+    """
+    A disciplina gravada na questão do banco é compatível com a do edital?
+    Reteste (07/12/2026): em "Conhecimentos Específicos" entravam questões de
+    Raciocínio Lógico, Atualidades, Português e "Realidade de Goiás".
+    - disciplina do edital com nome: a da questão tem que ter o mesmo assunto no nome;
+    - disciplina genérica: só questões também de disciplina genérica.
+    """
+    if not disc_questao:
+        return disciplina_generica(disc_edital)
+    if disciplina_generica(disc_edital):
+        return disciplina_generica(disc_questao)
+    if _norm_nome(disc_edital) == _norm_nome(disc_questao) or _mesma_disciplina(disc_edital, disc_questao):
+        return True
+    a = {w[:_STEM_LEN] for w in _norm_nome(' '.join(_disc_words(disc_edital))).split()}
+    b = {w[:_STEM_LEN] for w in _norm_nome(' '.join(_disc_words(disc_questao))).split()}
+    return bool(a & b)
 
 
 def _texto_para_relevancia(q) -> str:
@@ -1308,6 +1333,11 @@ class BankSearchAgent:
         texto = _texto_para_relevancia(q)
         if lugares and cita_outro_lugar(getattr(q, 'text', '') or '', lugares):
             return False
+        if not mesma_disciplina_do_banco(disc_name, _nome_disciplina(q)):
+            return False
+        if disciplina_generica(disc_name):
+            # "Conhecimentos Específicos" de outro cargo: só com conteúdo bem parecido
+            return questao_relevante(texto, disc_name, topics, minimo=3)
         return questao_relevante(texto, disc_name, topics)
 
     def _search_disc(
@@ -1905,6 +1935,17 @@ def _num(v) -> float | None:
         return None
 
 
+def _duracao_no_trecho(t: str, duracao: int) -> bool:
+    """O trecho fala da mesma duração (240 → '4 horas', '4h', '240 minutos')."""
+    h, m = divmod(duracao, 60)
+    pads = [rf'\b{duracao}\s*min']
+    if m == 0:
+        pads.append(rf'\b{h}\s*(?:\w+\s+)?(?:h\b|horas?\b)')
+    else:
+        pads += [rf'\b{h}\s*h\s*{m:02d}', rf'\b{h}\s*(?:\w+\s+)?horas?\s+e\s+{m}\b']
+    return any(re.search(p, t) for p in pads)
+
+
 def duracao_tem_fonte(trecho: str, edital_text: str, duracao: int | None = None) -> bool:
     """
     A duração tem fonte no edital? Vale o trecho citado (se existir no texto) ou,
@@ -1912,7 +1953,9 @@ def duracao_tem_fonte(trecho: str, edital_text: str, duracao: int | None = None)
     """
     edital = _norm_nome(edital_text)
     t = _norm_nome(trecho)
-    if len(t) >= 8 and re.search(r'\d', t) and re.search(r'hora|min|\dh', t) and t in edital:
+    if (len(t) >= 8 and re.search(r'dura', t) and re.search(r'\d', t)
+            and re.search(r'hora|min|\dh', t) and t in edital
+            and (not duracao or _duracao_no_trecho(t, int(duracao)))):
         return True
     if not duracao:
         return False
@@ -1923,8 +1966,43 @@ def duracao_tem_fonte(trecho: str, edital_text: str, duracao: int | None = None)
     else:
         formas.append(rf'\b{h}\s*h\s*{m:02d}')
         formas.append(rf'\b{h}\s*(?:\w+\s+)?horas?\s+e\s+{m}\b')
-    perto = rf'dura\w*\W+(?:\w+\W+){{0,25}}?(?:{"|".join(formas)})'
+    perto = rf'dura\w*\W+(?:\w+\W+){{0,8}}?(?:{"|".join(formas)})'
     return re.search(perto, edital) is not None
+
+
+def nome_banca_curto(name: str, sigla: str = '', limite: int = 100) -> str:
+    """
+    Nome da banca que cabe no campo (100). Nomes oficiais longos ("Fundação para o
+    Vestibular da Universidade Estadual Paulista ... - Fundação VUNESP") eram
+    cortados no meio da sigla.
+    """
+    name = re.sub(r'\s+', ' ', (name or '').strip())
+    if len(name) <= limite:
+        return name
+    sigla = (sigla or '').strip()
+    partes = [p.strip() for p in re.split(r'\s[-–—]\s|\(|\)', name) if p.strip()]
+    curtas = [p for p in partes if len(p) <= limite]
+    if sigla:
+        com_sigla = [p for p in curtas if sigla.lower() in p.lower()]
+        if com_sigla:
+            return min(com_sigla, key=len)
+    if curtas and len(curtas) > 1:
+        return curtas[0]
+    corte = name[:limite - 1].rsplit(' ', 1)[0]
+    return corte + '…'
+
+
+_REGRA_PROVA_RE = re.compile(r'pont|nota|acert|\bzer|disciplin|quest|%|percent|minim')
+_REGRA_CONDUTA_RE = re.compile(
+    r'comparec|document|celular|eletronic|aparelho|ausen|atras|portao|portoes|caneta|'
+    r'identifica|fiscal|sala|relogio|bone|calculadora|consulta|cartao'
+)
+
+
+def regra_de_pontuacao(regra: str) -> bool:
+    """Só regras de pontuação/eliminação da prova objetiva (não de conduta no dia)."""
+    n = _norm_nome(regra)
+    return bool(_REGRA_PROVA_RE.search(n)) and not _REGRA_CONDUTA_RE.search(n)
 
 
 def regras_do_edital(ctx: AgentContext, disc_summary: list[dict]) -> dict:
@@ -1957,7 +2035,7 @@ def regras_do_edital(ctx: AgentContext, disc_summary: list[dict]) -> dict:
         duracao = None
 
     eliminatorias = [str(r).strip()[:200] for r in (a.get('regras_eliminatorias') or [])
-                     if str(r).strip()][:5]
+                     if str(r).strip() and regra_de_pontuacao(str(r))][:5]
 
     return {
         'num_alternativas': ctx.num_alternativas,
@@ -2092,7 +2170,7 @@ class AssemblerAgent:
                 description        = (
                     f'Simulado gerado automaticamente pelo Nexus AI. '
                     f'Cargo: {ctx.cargo_final}. '
-                    f'Banca: {ctx.banca_name or "Não identificada"}.'
+                    f'Banca: {nome_banca_curto(ctx.banca_name, ctx.banca_sigla) or "Não identificada"}.'
                 ),
                 cargo              = ctx.cargo_final,
                 orgao              = ctx.analysis.get('orgao', ''),
@@ -2195,6 +2273,14 @@ class AssemblerAgent:
         if not name or name.lower() == 'não identificado':
             return None
         obj = Discipline.all_objects.filter(name__iexact=name).first()
+        if not obj:
+            # "Raciocínio Lógico-Matemático" = "Raciocínio Lógico Matemático"
+            chave = _norm_nome(name)
+            primeira = (_disc_words(name) or [name.split()[0]])[0]
+            for cand in Discipline.all_objects.filter(name__icontains=primeira[:5]):
+                if _norm_nome(cand.name) == chave:
+                    obj = cand
+                    break
         if obj:
             if getattr(obj, 'deleted_at', None):
                 obj.deleted_at = None
@@ -2266,7 +2352,7 @@ class AssemblerAgent:
     @classmethod
     def _get_or_create_banca(cls, name: str, sigla: str, slugify_fn):
         from quizzes.models import Banca, ScoringRule
-        name = (name or '').strip()[:100]
+        name = nome_banca_curto(name, sigla)
         if not name or name.lower() in ('não identificado', 'n/a', ''):
             return None
 
@@ -2278,9 +2364,17 @@ class AssemblerAgent:
             obj = Banca.all_objects.filter(sigla__iexact=sigla.strip()).first()
 
         if obj:
+            campos = []
             if getattr(obj, 'deleted_at', None):
                 obj.deleted_at = None
-                obj.save(update_fields=['deleted_at'])
+                campos.append('deleted_at')
+            # Nome gravado cortado em 100 caracteres ("... Fundação VU"): troca pelo curto
+            if len(obj.name) >= 100 and len(name) < 100 and \
+                    not Banca.all_objects.filter(name__iexact=name).exclude(pk=obj.pk).exists():
+                obj.name = name
+                campos.append('name')
+            if campos:
+                obj.save(update_fields=campos)
             return obj
 
         # 4. Cria nova banca com sigla derivada e regra Padrão
