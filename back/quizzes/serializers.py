@@ -383,8 +383,11 @@ class QuizCreateSerializer(serializers.Serializer):
     allowed_attempts   = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=1)
     scoring_mode       = serializers.ChoiceField(choices=['standard', 'negative'], default='standard')
     max_participants   = serializers.IntegerField(required=False, allow_null=True, default=None)
-    cargo              = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
-    orgao              = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
+    # Todo simulado tem cargo e órgão (regra do Danilo, 07/12/2026).
+    cargo              = serializers.CharField(max_length=255, error_messages={
+        'required': 'Informe o cargo.', 'blank': 'Informe o cargo.', 'null': 'Informe o cargo.'})
+    orgao              = serializers.CharField(max_length=255, error_messages={
+        'required': 'Informe o órgão.', 'blank': 'Informe o órgão.', 'null': 'Informe o órgão.'})
     edital             = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True, default=None)
     visibility         = serializers.ChoiceField(choices=['public', 'private'], default='public')
 
@@ -440,15 +443,12 @@ class QuizCreateSerializer(serializers.Serializer):
 
 class QuizPatchSerializer(serializers.ModelSerializer):
     """PATCH /api/simulados/{id}/ – atualização parcial (status, is_active, etc.)."""
-    # A tela de edição manda null quando o campo está vazio; no banco é ''.
-    cargo = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
-    orgao = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
-
-    def validate_cargo(self, value):
-        return value or ''
-
-    def validate_orgao(self, value):
-        return value or ''
+    # Todo simulado tem cargo e órgão: no PATCH são opcionais (edição parcial),
+    # mas se vierem não podem ser vazios.
+    cargo = serializers.CharField(max_length=255, required=False, error_messages={
+        'blank': 'Informe o cargo.', 'null': 'Informe o cargo.'})
+    orgao = serializers.CharField(max_length=255, required=False, error_messages={
+        'blank': 'Informe o órgão.', 'null': 'Informe o órgão.'})
 
     class Meta:
         model  = Quiz

@@ -969,7 +969,8 @@ export function CreateQuizWithAiDialog({
                     );
                   })}
 
-                  {/* Todos os cargos */}
+                  {/* Todo simulado tem um cargo: "Todos os cargos" só quando o edital não lista nenhum. */}
+                  {cargos.length === 0 && (
                   <div className="pt-1 border-t border-gray-100">
                     <button
                       type="button"
@@ -985,6 +986,7 @@ export function CreateQuizWithAiDialog({
                       <span className="block text-xs text-gray-400 mt-0.5">Gerar simulado abrangendo o edital completo</span>
                     </button>
                   </div>
+                  )}
 
                 </div>
               </ScrollArea>
