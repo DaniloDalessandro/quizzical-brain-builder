@@ -292,3 +292,46 @@ class TestRankingDesempateCadastro:
         self._participar(quiz, novo, 3, agora)
         ranking = c.get(f"/api/simulados/{quiz.pk}/ranking/").json()["ranking"]
         assert [r["user_id"] for r in ranking] == [str(novo.pk), str(antigo.pk)]
+
+
+@pytest.mark.django_db
+class TestQuizValidate:
+    """POST /api/simulados/validate/ (passo Revisão de /simulados/criar)."""
+
+    def test_valida_disponibilidade_por_banca(self, admin_client):
+        from .factories import BancaFactory
+        client, _ = admin_client
+        nature = QuizNatureFactory()
+        banca = BancaFactory()
+        outra = BancaFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc, banca=banca)
+        QuestionFactory(nature=nature, discipline=disc, banca=None)
+        QuestionFactory(nature=nature, discipline=disc, banca=outra)
+
+        resp = client.post("/api/simulados/validate/", {
+            "nature": str(nature.pk),
+            "banca": str(banca.pk),
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 2}],
+        }, format="json")
+
+        assert resp.status_code == 200, resp.content
+        assert resp.data["valid"] is True
+        assert resp.data["disciplines"][0]["available"] == 2
+
+    def test_falta_questao_retorna_invalido(self, admin_client):
+        from .factories import BancaFactory
+        client, _ = admin_client
+        nature = QuizNatureFactory()
+        banca = BancaFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc, banca=banca)
+
+        resp = client.post("/api/simulados/validate/", {
+            "nature": str(nature.pk),
+            "banca": str(banca.pk),
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 5}],
+        }, format="json")
+
+        assert resp.status_code == 200, resp.content
+        assert resp.data["valid"] is False
