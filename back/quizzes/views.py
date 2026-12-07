@@ -416,6 +416,9 @@ class QuizValidateView(APIView):
         except (Banca.DoesNotExist, Exception):
             return Response({'detail': 'Banca inválida.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Mesma regra do POST /api/simulados/: questões da banca ou sem banca.
+        banca_q = Q(banca=banca_obj) | Q(banca__isnull=True)
+
         results = []
         valid   = True
         for item in discs:
