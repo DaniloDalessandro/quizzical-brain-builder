@@ -68,14 +68,14 @@ class CursoModelTestCase(TestCase):
 
     def test_str_inclui_grau(self):
         c = Curso.objects.create(nome='Direito', nivel_formacao=NivelFormacao.SUPERIOR, grau_academico=GrauAcademico.BACHARELADO)
-        self.assertIn('Direito', str(c))
+        self.assertIn('DIREITO', str(c))
         self.assertIn('Superior', str(c))
         self.assertIn('Bacharelado', str(c))
 
     def test_str_sem_grau(self):
         c = Curso.objects.create(nome='Administração', nivel_formacao=NivelFormacao.MBA)
         s = str(c)
-        self.assertIn('Administração', s)
+        self.assertIn('ADMINISTRAÇÃO', s)
         self.assertIn('MBA', s)
 
 
@@ -104,13 +104,13 @@ class CursoAutocompleteViewTestCase(TestCase):
         res = self.client.get('/api/accounts/cursos/?q=enge')
         self.assertEqual(res.status_code, 200)
         nomes = [r['nome'] for r in res.data]
-        self.assertIn('Engenharia Ambiental', nomes)
-        self.assertIn('Engenharia Civil', nomes)
+        self.assertIn('ENGENHARIA AMBIENTAL', nomes)
+        self.assertIn('ENGENHARIA CIVIL', nomes)
 
     def test_filtra_por_nivel(self):
         res = self.client.get('/api/accounts/cursos/?q=gest&nivel=MBA')
         nomes = [r['nome'] for r in res.data]
-        self.assertIn('Gestão de Projetos', nomes)
+        self.assertIn('GESTÃO DE PROJETOS', nomes)
 
     def test_filtra_por_grau(self):
         """Filtrar por LICENCIATURA não deve retornar cursos de Bacharelado."""
@@ -121,7 +121,7 @@ class CursoAutocompleteViewTestCase(TestCase):
     def test_filtra_por_grau_retorna_correto(self):
         res = self.client.get('/api/accounts/cursos/?q=biolo&nivel=SUPERIOR&grau=LICENCIATURA')
         nomes = [r['nome'] for r in res.data]
-        self.assertIn('Biologia', nomes)
+        self.assertIn('BIOLOGIA', nomes)
 
     def test_resposta_inclui_grau_academico(self):
         res = self.client.get('/api/accounts/cursos/?q=engenh&nivel=SUPERIOR')
@@ -155,7 +155,7 @@ class CursoAdminViewTestCase(TestCase):
             'ativo': True,
         }, format='json')
         self.assertEqual(res.status_code, 201)
-        self.assertEqual(res.data['nome'], 'Engenharia de Produção')
+        self.assertEqual(res.data['nome'], 'ENGENHARIA DE PRODUÇÃO')
         self.assertEqual(res.data['grau_academico'], 'BACHARELADO')
 
     def test_criar_curso_licenciatura(self):
@@ -203,7 +203,7 @@ class CursoAdminViewTestCase(TestCase):
         }, format='json')
         self.assertEqual(res.status_code, 200)
         c.refresh_from_db()
-        self.assertEqual(c.nome, 'Direito Constitucional')
+        self.assertEqual(c.nome, 'DIREITO CONSTITUCIONAL')
 
     def test_desativar_curso(self):
         c = Curso.objects.create(nome='Contabilidade', nivel_formacao='SUPERIOR', grau_academico='BACHARELADO', ativo=True)

@@ -11,12 +11,12 @@ class TestQuizModel:
     def test_create_quiz(self):
         quiz = QuizFactory()
         assert quiz.pk is not None
-        assert quiz.title.startswith("Quiz")
+        assert quiz.title.startswith("QUIZ")
         assert quiz.status == "draft"
 
     def test_quiz_str(self):
         quiz = QuizFactory(title="Meu Quiz")
-        assert "Meu Quiz" in str(quiz) or quiz.title == "Meu Quiz"
+        assert "MEU QUIZ" in str(quiz) or quiz.title == "MEU QUIZ"
 
     def test_quiz_default_status_draft(self):
         quiz = QuizFactory()
@@ -67,7 +67,7 @@ class TestDisciplineModel:
     def test_create_discipline(self):
         disc = DisciplineFactory()
         assert disc.pk is not None
-        assert disc.name.startswith("Discipline")
+        assert disc.name.startswith("DISCIPLINE")
         assert disc.is_active is True
 
     def test_discipline_slug_auto(self):
@@ -84,7 +84,7 @@ class TestDisciplineModel:
 
     def test_discipline_str(self):
         disc = DisciplineFactory(name="Matemática")
-        assert "Matemática" in str(disc)
+        assert "MATEMÁTICA" in str(disc)
 
     def test_discipline_is_active(self):
         disc_active = DisciplineFactory(is_active=True)
@@ -112,7 +112,7 @@ class TestQuizNatureModel:
 
     def test_nature_str(self):
         nature = QuizNatureFactory(name="Concurso Público")
-        assert "Concurso Público" in str(nature)
+        assert "CONCURSO PÚBLICO" in str(nature)
 
 
 @pytest.mark.django_db
@@ -181,7 +181,7 @@ class TestBancaModel:
     def test_create_banca(self):
         banca = BancaFactory()
         assert banca.pk is not None
-        assert banca.name.startswith("Banca")
+        assert banca.name.startswith("BANCA")
 
     def test_banca_is_active(self):
         banca = BancaFactory(is_active=True)

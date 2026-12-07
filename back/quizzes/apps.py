@@ -7,3 +7,5 @@ class QuizzesConfig(AppConfig):
 
     def ready(self):
         import quizzes.signals  # noqa: F401
+        from core.caixa_alta import conectar
+        conectar()
