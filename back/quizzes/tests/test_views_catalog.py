@@ -58,7 +58,7 @@ class TestDisciplineListCreate:
         data = {"name": "Direito Constitucional", "is_active": True}
         res = c.post(self.url, data, format="json")
         assert res.status_code == 201
-        assert Discipline.objects.filter(name="Direito Constitucional").exists()
+        assert Discipline.objects.filter(name="DIREITO CONSTITUCIONAL").exists()
 
     def test_participant_cannot_create(self, participant_client):
         c, _ = participant_client

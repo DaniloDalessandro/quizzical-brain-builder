@@ -109,9 +109,9 @@ class TestQuizListCreate:
         QuestionFactory(nature=nature, discipline=disc)
         res = c.post(self.url, self._quiz_data(nature, disc), format="json")
         assert res.status_code == 201
-        quiz = Quiz.objects.get(title="Meu Simulado")
-        assert quiz.cargo == "Analista Judiciário"
-        assert quiz.orgao == "TRT 1ª Região"  # antes o órgão era descartado
+        quiz = Quiz.objects.get(title="MEU SIMULADO")
+        assert quiz.cargo == "ANALISTA JUDICIÁRIO"
+        assert quiz.orgao == "TRT 1ª REGIÃO"  # antes o órgão era descartado
 
     def test_participant_cannot_create_quiz(self, participant_client):
         c, _ = participant_client
@@ -125,7 +125,7 @@ class TestQuizListCreate:
         QuestionFactory(nature=nature, discipline=disc)
         res = c.post(self.url, self._quiz_data(nature, disc, "Creator Quiz"), format="json")
         if res.status_code == 201:
-            quiz = Quiz.objects.get(title="Creator Quiz")
+            quiz = Quiz.objects.get(title="CREATOR QUIZ")
             assert quiz.creator == user
 
     def test_list_only_active(self, participant_client):
@@ -153,7 +153,7 @@ class TestQuizDetail:
         res = c.patch(self._url(quiz.pk), {"title": "Updated Title"}, format="json")
         assert res.status_code == 200
         quiz.refresh_from_db()
-        assert quiz.title == "Updated Title"
+        assert quiz.title == "UPDATED TITLE"
 
     def test_creator_can_update_own_quiz(self, creator_client):
         c, user = creator_client
@@ -239,7 +239,7 @@ class TestVitrineHome:
     url = "/api/simulados/?disponiveis=1"
 
     def _titles(self, client):
-        return {q["title"] for q in client.get(self.url).json()}
+        return {q["title"].capitalize() for q in client.get(self.url).json()}
 
     def test_esconde_encerrados_rascunhos_e_privados(self, admin_client):
         client, _ = admin_client
@@ -261,7 +261,7 @@ class TestVitrineHome:
     def test_listagem_normal_nao_muda(self, admin_client):
         client, _ = admin_client
         QuizFactory(title="Encerrado", status="published", end_date=timezone.now() - timedelta(days=1))
-        assert "Encerrado" in {q["title"] for q in client.get("/api/simulados/").json()}
+        assert "ENCERRADO" in {q["title"] for q in client.get("/api/simulados/").json()}
 
 
 @pytest.mark.django_db

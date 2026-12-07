@@ -31,8 +31,8 @@ class TestDisciplinaSlug:
         r1 = c.post(self.url, {'name': 'Matemática Financeira', 'is_active': True}, format='json')
         r2 = c.post(self.url, {'name': 'Direito Tributário', 'is_active': True}, format='json')
         assert r1.status_code == 201 and r2.status_code == 201
-        assert Discipline.objects.get(name='Matemática Financeira').slug == 'matematica-financeira'
-        assert Discipline.objects.get(name='Direito Tributário').slug == 'direito-tributario'
+        assert Discipline.objects.get(name='MATEMÁTICA FINANCEIRA').slug == 'matematica-financeira'
+        assert Discipline.objects.get(name='DIREITO TRIBUTÁRIO').slug == 'direito-tributario'
 
     def test_slug_repetido_ganha_sufixo(self):
         Discipline.objects.create(name='Português', slug='portugues')

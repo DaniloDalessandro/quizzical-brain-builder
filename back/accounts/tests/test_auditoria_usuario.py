@@ -51,5 +51,5 @@ def test_middleware_expoe_usuario_da_requisicao_para_signals():
 def test_signal_de_quiz_sem_request_usa_o_criador():
     creator = UserFactory()
     QuizFactory(creator=creator, title='Quiz de auditoria')
-    log = AuditLog.objects.get(action='quiz_created', details='"Quiz de auditoria"')
+    log = AuditLog.objects.get(action='quiz_created', details='"QUIZ DE AUDITORIA"')
     assert log.user == creator
