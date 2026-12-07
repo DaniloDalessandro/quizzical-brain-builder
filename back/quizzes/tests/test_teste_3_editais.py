@@ -153,3 +153,69 @@ class TestBankSearchFiltra:
                             'topics': ['Lei Orgânica do Município']}]
         A.BankSearchAgent().run(ctx)
         assert ctx.bank_found['Legislação Municipal'] == []
+
+
+class TestReteste:
+    """Reteste em HML (07/12/2026, 5263f46)."""
+
+    def test_disciplina_da_questao_do_banco(self):
+        f = A.mesma_disciplina_do_banco
+        assert f('Conhecimentos Específicos', 'Conhecimentos Específicos')
+        assert not f('Conhecimentos Específicos', 'Raciocínio Lógico')
+        assert not f('Conhecimentos Específicos', 'Realidade do Estado de Goiás')
+        assert not f('Conhecimentos Específicos', 'Atualidades')
+        assert f('Raciocínio Lógico-Matemático', 'Raciocínio Lógico Matemático')
+        assert f('Matemática e Raciocínio Lógico', 'Raciocínio Lógico')
+        assert not f('Língua Portuguesa', 'Informática')
+        assert not f('Noções de Informática', 'Atualidades')
+
+    def test_nome_banca_curto(self):
+        longo = ('Fundação para o Vestibular da Universidade Estadual Paulista '
+                 '"Júlio de Mesquita Filho" - Fundação VUNESP (organizadora do concurso público)')
+        assert len(longo) > 100
+        curto = A.nome_banca_curto(longo, 'VUNESP')
+        assert curto == 'Fundação VUNESP'
+        assert A.nome_banca_curto('Fundação Getulio Vargas', 'FGV') == 'Fundação Getulio Vargas'
+        sem_sigla = A.nome_banca_curto('x ' * 80, '')
+        assert len(sem_sigla) <= 100 and sem_sigla.endswith('…')
+
+    def test_regras_de_conduta_ficam_fora(self):
+        assert A.regra_de_pontuacao('Será eliminado o candidato que zerar qualquer disciplina')
+        assert A.regra_de_pontuacao('Mínimo de 30% de acertos em cada disciplina')
+        assert not A.regra_de_pontuacao('Será eliminado quem não comparecer à prova')
+        assert not A.regra_de_pontuacao('Eliminado quem portar celular ou aparelho eletrônico')
+        assert not A.regra_de_pontuacao('Não apresentar documento de identificação')
+
+    def test_fgv_sem_duracao_no_edital(self):
+        edital = ('As provas objetivas serão aplicadas no dia 10/05/2026, com início às 8h. '
+                  'Os portões serão abertos às 7h30. Duração do contrato: 4 anos. '
+                  'A carga horária é de 40 horas semanais.')
+        assert not A.duracao_tem_fonte('início às 8h', edital, 240)
+        assert not A.duracao_tem_fonte('', edital, 240)
+        # trecho que existe mas não fala da duração
+        assert not A.duracao_tem_fonte('carga horária é de 40 horas semanais', edital, 240)
+
+    def test_trecho_com_outra_duracao(self):
+        edital = 'A prova objetiva terá duração de 3 horas. A prova discursiva terá duração de 4 horas.'
+        assert A.duracao_tem_fonte('A prova objetiva terá duração de 3 horas', edital, 180)
+        assert not A.duracao_tem_fonte('A prova objetiva terá duração de 3 horas', 'outro texto', 240)
+
+
+@pytest.mark.django_db
+class TestRetesteBanco:
+    def test_especificos_nao_pega_questao_de_rlm(self):
+        ce  = DisciplineFactory(name='Conhecimentos Específicos')
+        rlm = DisciplineFactory(name='Raciocínio Lógico')
+        topicos = ['Atendimento ao público e qualidade no atendimento',
+                   'Redação oficial: ofício, memorando e requerimento',
+                   'Arquivologia: gestão de documentos e protocolo']
+        bom = QuestionFactory(discipline=ce, text='Na redação oficial, o ofício e o memorando seguem o padrão do atendimento ao público e do protocolo.')
+        QuestionFactory(discipline=rlm, text='Na redação oficial, o ofício e o memorando têm sequência lógica de protocolo e atendimento ao público.')
+        achadas = A.BankSearchAgent()._search_disc(
+            'Conhecimentos Específicos', topicos, '', 5, set(), n_alt=bom.options.count())
+        assert [q.id for q in achadas] == [bom.id]
+
+    def test_disciplina_com_hifen_reaproveita(self):
+        d = DisciplineFactory(name='Raciocínio Lógico Matemático')
+        from django.utils.text import slugify
+        assert A.AssemblerAgent._get_or_create_discipline('Raciocínio Lógico-Matemático', slugify).id == d.id
