@@ -92,6 +92,16 @@ class Quiz(models.Model):
 
     tiebreak_criteria = models.JSONField(default=list, blank=True)
 
+    # Regras da prova tiradas do edital (simulados gerados por IA)
+    nota_minima = models.FloatField(
+        null=True, blank=True,
+        help_text='Pontuação mínima do edital para não ser eliminado (em pontos). Vazio = sem nota mínima.',
+    )
+    regras_edital = models.JSONField(
+        default=dict, blank=True,
+        help_text='Regras extraídas do edital: num_alternativas, duracao_minutos, pontuacao_minima, pesos.',
+    )
+
     start_date      = models.DateTimeField(null=True, blank=True)
     end_date        = models.DateTimeField(null=True, blank=True)
     is_indeterminate = models.BooleanField(default=False, help_text='Se verdadeiro, o quiz não tem data de término definida.')
@@ -157,7 +167,11 @@ class Quiz(models.Model):
 
     @property
     def total_points(self):
-        return self.question_count  # 1 point per question
+        """Pontuação máxima. Sem pesos: 1 ponto por questão. Com pesos do edital: soma dos pesos."""
+        if not self.quiz_questions.exclude(peso=1).exists():
+            return self.question_count
+        total = self.quiz_questions.aggregate(total=Sum('peso'))['total'] or 0
+        return int(total) if float(total).is_integer() else round(total, 2)
 
     def generate_invite_code(self):
         """Gera um código de compartilhamento único e salva."""
@@ -260,6 +274,7 @@ class QuizQuestion(models.Model):
     quiz        = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name='quiz_questions')
     question    = models.ForeignKey(Question, on_delete=models.CASCADE, related_name='quiz_questions')
     order_index = models.PositiveIntegerField(default=0)
+    peso        = models.FloatField(default=1.0, help_text='Pontos que esta questão vale (peso da disciplina no edital).')
 
     class Meta:
         ordering        = ['order_index']
@@ -327,6 +342,7 @@ class QuizDiscipline(models.Model):
     quiz           = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name='quiz_disciplines')
     discipline     = models.ForeignKey('Discipline', on_delete=models.CASCADE, related_name='quiz_disciplines')
     question_count = models.PositiveIntegerField(default=1)
+    peso           = models.FloatField(default=1.0, help_text='Pontos de cada questão desta disciplina (peso do edital).')
 
     class Meta:
         ordering        = ['discipline__name']
@@ -383,8 +399,8 @@ class Participation(models.Model):
     start_time = models.DateTimeField(auto_now_add=True)
     end_time   = models.DateTimeField(null=True, blank=True)
 
-    score        = models.IntegerField(default=0)
-    total_points = models.IntegerField(default=0)
+    score        = models.FloatField(default=0)
+    total_points = models.FloatField(default=0)
     completed    = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)

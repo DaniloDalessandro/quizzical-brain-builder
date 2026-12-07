@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     from agents.memory.short_term import ShortTermMemory
 
 
+# time_limit_minutes com este valor = usar a duração da prova lida do edital.
+TEMPO_DO_EDITAL = -1
+
+
 @dataclass
 class AgentContext:
     # ── Entradas ──────────────────────────────────────────────────────────────
@@ -26,9 +30,16 @@ class AgentContext:
     # ── Agente 1 - EditalReader ────────────────────────────────────────────────
     analysis:    dict       = field(default_factory=dict)
     disciplines: list[dict] = field(default_factory=list)
+    # True quando o EditalReader já leu o edital focado no cargo escolhido
+    cargo_focus_read: bool = False
 
     # ── Agente 3 - ContentExtractor ───────────────────────────────────────────
     cargo_final: str = ''
+
+    # ── EditalCheck - quadro de provas conferido ──────────────────────────────
+    # total oficial de questões da prova objetiva do cargo (0 = ainda não conferido)
+    total_edital: int = 0
+    verificacao_edital: dict = field(default_factory=dict)
 
     # ── Agente 4 - RequirementsExtractor ──────────────────────────────────────
     # vagas, salário, datas, taxas, links - alimenta a tela de resumo
@@ -70,7 +81,7 @@ class AgentContext:
 
     # ── Configurações do simulado ──────────────────────────────────────────────
     allowed_attempts:   int | None = 1        # None = ilimitado
-    time_limit_minutes: int | None = None     # None = sem limite de tempo
+    time_limit_minutes: int | None = None     # None = sem limite; TEMPO_DO_EDITAL = duração do edital
     scoring_mode:       str        = 'standard'  # 'standard' | 'negative'
 
     # ── Métricas ───────────────────────────────────────────────────────────────
@@ -103,6 +114,15 @@ class AgentContext:
     @property
     def banca_sigla(self) -> str:
         return self.analysis.get('banca_sigla', '')
+
+    @property
+    def num_alternativas(self) -> int:
+        """Nº de alternativas por questão definido no edital (4 = A-D, 5 = A-E)."""
+        try:
+            n = int(self.analysis.get('num_alternativas') or 5)
+        except (TypeError, ValueError):
+            n = 5
+        return n if 2 <= n <= 5 else 5
 
     @property
     def concurso(self) -> str:

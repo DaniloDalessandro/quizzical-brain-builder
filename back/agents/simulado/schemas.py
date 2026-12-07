@@ -16,10 +16,17 @@ from pydantic import BaseModel, Field
 
 class DisciplineInfo(BaseModel):
     name: str = Field(description="Nome exato da disciplina conforme o edital")
-    question_count: int = Field(default=5, description="Número oficial de questões")
+    question_count: int = Field(
+        default=0,
+        description="Número oficial de questões no quadro de provas do edital (0 se o edital não informar; nunca estime)",
+    )
     topics: list[str] = Field(
         default_factory=list,
         description="Conteúdo programático real (mínimo 3, máximo 12 tópicos)",
+    )
+    peso: float = Field(
+        default=1.0,
+        description="Peso (pontos) de CADA questão desta disciplina no quadro de provas do cargo. 1 se o edital não informar.",
     )
 
 
@@ -51,9 +58,31 @@ class EditalAnalysis(BaseModel):
         default_factory=list,
         description="Todos os cargos - cada variação de disciplina/modalidade como item SEPARADO",
     )
+    total_questoes: int = Field(
+        default=0,
+        description=(
+            "Total oficial de questões da prova objetiva do cargo (campo 'cargo'), como está no quadro de provas "
+            "do edital. 0 se o edital não informar."
+        ),
+    )
     disciplines: list[DisciplineInfo] = Field(
         default_factory=list,
         description="Disciplinas do cargo principal (campo 'cargo'). ATENÇÃO: cada cargo pode ter conteúdo programático diferente.",
+    )
+    num_alternativas: int = Field(
+        default=5,
+        description="Número de alternativas por questão da prova objetiva (ex.: 4 para A-D, 5 para A-E).",
+    )
+    duracao_minutos: Optional[int] = Field(
+        default=None,
+        description="Duração da prova objetiva do cargo, em minutos (ex.: 4h → 240). Null se não informado.",
+    )
+    pontuacao_minima: Optional[float] = Field(
+        default=None,
+        description=(
+            "Pontuação mínima na prova objetiva para não ser eliminado, em PONTOS "
+            "(ex.: 'mínimo de 50 pontos' → 50; '50% dos pontos' de 100 → 50). Null se não informado."
+        ),
     )
     disciplines_por_cargo: dict[str, list[DisciplineInfo]] = Field(
         default_factory=dict,
@@ -81,6 +110,26 @@ class EditalMetadata(BaseModel):
     data_resultado: Optional[str] = Field(default=None, description="Data prevista de resultado")
     link_inscricao: Optional[str] = Field(default=None, description="URL oficial para inscrição")
     organizadora: Optional[str] = Field(default=None, description="Empresa organizadora / banca executora")
+
+
+# ── Quadro de provas ──────────────────────────────────────────────────────────
+
+class QuadroDisciplina(BaseModel):
+    name: str = Field(description="Nome da disciplina exatamente como no quadro de provas")
+    question_count: int = Field(default=0, description="Número de questões da disciplina no quadro (0 se não informado)")
+    peso: float = Field(default=0, description="Peso (pontos) de cada questão da disciplina no quadro (0 se não informado)")
+
+
+class QuadroProvas(BaseModel):
+    """Quadro de provas (prova objetiva) de UM cargo, lido pelo EditalCheckAgent."""
+
+    cargo: str = Field(default="", description="Nome do cargo (ou grupo de cargos) a que o quadro se refere")
+    total_questoes: int = Field(default=0, description="Total de questões da prova objetiva do cargo (0 se não informado)")
+    disciplinas: list[QuadroDisciplina] = Field(
+        default_factory=list,
+        description="Disciplinas da prova objetiva do cargo, com o número de questões de cada uma",
+    )
+    trecho: str = Field(default="", description="Trecho do edital (cópia literal curta) onde o quadro aparece")
 
 
 # ── Cargos ────────────────────────────────────────────────────────────────────
@@ -144,7 +193,7 @@ class QuestionOption(BaseModel):
 
 class GeneratedQuestion(BaseModel):
     text: str = Field(description="Enunciado completo da questão (mínimo 20 chars)")
-    options: list[QuestionOption] = Field(description="Exatamente 5 alternativas (A-E)")
+    options: list[QuestionOption] = Field(description="Exatamente o número de alternativas pedido no prompt (ex.: 4 = A-D, 5 = A-E)")
     correct_answer: str = Field(description="Letra da alternativa correta")
     difficulty: str = Field(default="medium", description="Dificuldade: easy | medium | hard")
     topic: str = Field(default="", description="Tópico específico abordado")

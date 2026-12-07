@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, develop]
   push:
-    branches: [develop, 'fix/**', 'feat/**', 'feature/**']
+    branches: [develop]   # branches de trabalho rodam só pelo PR (antes rodava 2x: push + PR)
 
 # Um CI por PR — cancela execucoes anteriores da mesma branch (exceto main)
 concurrency:

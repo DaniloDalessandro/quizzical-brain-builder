@@ -35,7 +35,10 @@ interface QuizInfo {
   allowed_attempts: number | null; attempts_used: number; scoring_mode: 'standard' | 'negative';
   start_date: string | null; end_date: string | null;
   status: string; is_active: boolean; visibility: string;
-  disciplines: { discipline_id: string; discipline_name: string; question_count: number }[];
+  disciplines: { discipline_id: string; discipline_name: string; question_count: number; peso?: number }[];
+  total_points?: number;
+  nota_minima?: number | null;
+  regras_edital?: { num_alternativas?: number; duracao_minutos?: number | null; pontuacao_minima?: number | null } | null;
 }
 
 interface QuizOption  { id: string; text: string; order_index: number }
@@ -54,6 +57,7 @@ interface Result {
   scoring_mode: 'standard' | 'negative';
   scoring_rule?: { name: string; correct_points: number; wrong_points: number; blank_points: number } | null;
   time_used_seconds: number; answers: AnswerDetail[];
+  nota_minima?: number | null; aprovado?: boolean | null;
 }
 
 interface RankingEntry {
@@ -327,8 +331,19 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
     const attemptsLeft  = unlimited ? null : (quizInfo.allowed_attempts ?? 0) - quizInfo.attempts_used;
     const isLastAttempt = !unlimited && attemptsLeft === 1;
 
+    const temPesos = quizInfo.disciplines.some(d => (d.peso ?? 1) !== 1);
+    const fmtPts   = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    const regraPontos = temPesos
+      ? `Pesos do edital: ${quizInfo.disciplines
+          .map(d => `${d.discipline_name} ${fmtPts(d.peso ?? 1)} ponto${(d.peso ?? 1) !== 1 ? 's' : ''} por questão`)
+          .join('; ')}. Total: ${fmtPts(quizInfo.total_points ?? quizInfo.question_count)} pontos.`
+      : 'Cada questão vale 1 ponto.';
+
     const rules: string[] = [
-      'Cada questão vale 1 ponto.',
+      regraPontos,
+      ...(quizInfo.nota_minima != null
+        ? [`Nota mínima do edital: ${fmtPts(quizInfo.nota_minima)} pontos para não ser eliminado.`]
+        : []),
       'Você pode navegar livremente entre as questões antes de finalizar.',
       'Após confirmar o envio, não será possível alterar respostas.',
       ...(quizInfo.time_limit_minutes ? ['Envio automático ao esgotar o tempo.'] : []),
@@ -654,6 +669,16 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
                       <p className="text-xs text-muted-foreground mt-1.5 tabular-nums">
                         {result.score} de {result.total_points} pontos
                       </p>
+                      {result.aprovado != null && result.nota_minima != null && (
+                        <p className={cn(
+                          'mt-2 text-sm font-semibold',
+                          result.aprovado ? 'text-emerald-600' : 'text-red-600',
+                        )}>
+                          {result.aprovado
+                            ? `Atingiu a nota mínima do edital (${result.nota_minima} pontos)`
+                            : `Abaixo da nota mínima do edital (${result.nota_minima} pontos): seria eliminado`}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

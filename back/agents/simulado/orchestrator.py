@@ -27,12 +27,15 @@ from agents.simulado.agents import (
     BancaStyleAgent,
     BankSearchAgent,
     ContentExtractorAgent,
+    EditalCheckAgent,
     EditalReaderAgent,
+    GapFillerAgent,
     PedagogicalReviewerAgent,
     QuestionGeneratorAgent,
     RequirementsExtractorAgent,
     ScheduleExtractorAgent,
     ValidatorAgent,
+    faltas_por_disciplina,
 )
 from agents.simulado.knowledge import QuestionKnowledgeBase
 from agents.tools.embeddings import EmbeddingService
@@ -266,6 +269,16 @@ class SimuladoOrchestrator:
         ctx = ContentExtractorAgent().run(ctx)
         self._emit(pct_e, f'Cargo: {ctx.cargo_final} | {len(ctx.disciplines)} disciplina(s)', f'{phase}_done')
 
+        # ── Fase 2b: EditalCheck - confere o quadro de provas do cargo ─────────
+        self._emit(pct_e, 'Conferindo o quadro de provas do edital (nº de questões por disciplina)...', 'checking')
+        ctx = EditalCheckAgent().run(ctx)
+        self._emit(
+            pct_e,
+            f'Edital conferido: {ctx.total_edital} questões em {len(ctx.disciplines)} disciplina(s) - '
+            + ', '.join(f'{d.get("name")}: {d.get("question_count")}' for d in ctx.disciplines),
+            'checking_done',
+        )
+
         # ── Fase 3: RequirementsExtractor ─────────────────────────────────────
         pct_s, pct_e, phase, msg = self._PHASES[2]
         self._emit(pct_s, msg, phase)
@@ -320,6 +333,13 @@ class SimuladoOrchestrator:
         self._emit(pct_s, msg, phase)
         ctx = PedagogicalReviewerAgent().run(ctx)
         self._emit(pct_e, 'Revisão pedagógica concluída.', f'{phase}_done')
+
+        # ── Fase 9b: GapFiller - número exato de questões do edital ──────────
+        faltando = sum(n for _, n in faltas_por_disciplina(ctx))
+        if faltando:
+            self._emit(pct_e, f'Completando {faltando} questão(ões) para fechar o total do edital...', 'filling')
+            ctx = GapFillerAgent().run(ctx)
+            self._emit(pct_e, 'Total de questões do edital completo.', 'filling_done')
 
         # ── Fase 10: Assembler ────────────────────────────────────────────────
         pct_s, pct_e, phase, msg = self._PHASES[9]

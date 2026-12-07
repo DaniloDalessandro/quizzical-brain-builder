@@ -225,7 +225,7 @@ class QuizDisciplineSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = QuizDiscipline
-        fields = ['discipline_id', 'discipline_name', 'question_count']
+        fields = ['discipline_id', 'discipline_name', 'question_count', 'peso']
 
 
 class QuizSerializer(serializers.ModelSerializer):
@@ -254,7 +254,7 @@ class QuizSerializer(serializers.ModelSerializer):
             'localities',
             'status', 'visibility', 'is_active', 'invite_code',
             'time_limit_minutes', 'allowed_attempts', 'max_participants', 'cargo', 'orgao', 'edital',
-            'scoring_mode',
+            'scoring_mode', 'nota_minima', 'regras_edital',
             'question_count', 'tag_names', 'total_points',
             'tiebreak_criteria',
             'start_date', 'end_date', 'is_indeterminate',
@@ -288,7 +288,7 @@ class QuizSerializer(serializers.ModelSerializer):
         return obj.quiz_disciplines.aggregate(total=Sum('question_count'))['total'] or 0
 
     def get_total_points(self, obj):
-        return self.get_question_count(obj)
+        return obj.total_points
 
     def get_share_url(self, obj):
         if not obj.invite_code:

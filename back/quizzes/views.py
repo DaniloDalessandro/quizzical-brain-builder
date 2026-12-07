@@ -365,6 +365,7 @@ class QuizExportView(APIView):
                 'discipline_id':   str(qd.discipline_id),
                 'discipline_name': qd.discipline.name,
                 'question_count':  qd.question_count,
+                'peso':            qd.peso,
             }
             for qd in quiz.quiz_disciplines.select_related('discipline').all()
         ]
@@ -998,6 +999,7 @@ class QuizParticipateView(APIView):
                 'discipline_id':   str(qd.discipline_id),
                 'discipline_name': qd.discipline.name,
                 'question_count':  qd.question_count,
+                'peso':            qd.peso,
             }
             for qd in quiz.quiz_disciplines.select_related('discipline').all()
         ]
@@ -1023,6 +1025,9 @@ class QuizParticipateView(APIView):
             'is_active':           quiz.is_active,
             'visibility':          quiz.visibility,
             'scoring_mode':        quiz.scoring_mode,
+            'total_points':        quiz.total_points,
+            'nota_minima':         quiz.nota_minima,
+            'regras_edital':       quiz.regras_edital or {},
             'disciplines':         disciplines,
         })
 
@@ -1192,6 +1197,46 @@ def _enviar_resultado_por_email(user, participation, quiz,
         logger.exception('Falha ao enviar o resultado do simulado %s por e-mail', quiz.id)
 
 
+def _pontos(valor):
+    """Arredonda a pontuação: inteiro quando não há fração (9.0 → 9)."""
+    valor = round(float(valor), 2)
+    return int(valor) if valor.is_integer() else valor
+
+
+def calcular_pontuacao(quiz, banca_rule, quiz_questions, answers_map,
+                       correct_count, wrong_count, blank_count):
+    """
+    Nota do participante. Cada questão vale o seu peso (QuizQuestion.peso, vindo
+    do edital). Sem pesos diferentes de 1, mantém o cálculo antigo (inclusive o
+    arredondamento da regra da banca).
+    """
+    if all((qq.peso or 1) == 1 for qq in quiz_questions):
+        if banca_rule:
+            return banca_rule.compute_score(correct_count, wrong_count, blank_count)
+        if quiz.scoring_mode == 'negative':
+            return correct_count - wrong_count
+        return correct_count
+
+    if banca_rule:
+        pts_c, pts_e, pts_b = banca_rule.correct_points, banca_rule.wrong_points, banca_rule.blank_points
+    elif quiz.scoring_mode == 'negative':
+        pts_c, pts_e, pts_b = 1.0, -1.0, 0.0
+    else:
+        pts_c, pts_e, pts_b = 1.0, 0.0, 0.0
+
+    total = 0.0
+    for qq in quiz_questions:
+        peso = qq.peso or 1
+        ua = answers_map.get(str(qq.question_id))
+        if ua is None:
+            total += peso * pts_b
+        elif ua.is_correct:
+            total += peso * pts_c
+        else:
+            total += peso * pts_e
+    return _pontos(total)
+
+
 class ParticipationFinishView(APIView):
     """
     POST /api/simulados/<quiz_id>/participate/<participation_id>/finish/
@@ -1230,15 +1275,14 @@ class ParticipationFinishView(APIView):
         blank_count     = total_questions - len(answers)
         total_points    = participation.quiz.total_points
 
-        # Prioridade: regra da banca → fallback: scoring_mode do quiz
+        # Prioridade: regra da banca → fallback: scoring_mode do quiz.
+        # Cada questão vale o peso da sua disciplina (regras do edital; padrão 1).
         quiz       = participation.quiz
         banca_rule = quiz.banca.scoring_rule if quiz.banca_id else None
-        if banca_rule:
-            score = banca_rule.compute_score(correct_count, wrong_count, blank_count)
-        elif quiz.scoring_mode == 'negative':
-            score = correct_count - wrong_count
-        else:
-            score = correct_count
+        score = calcular_pontuacao(
+            quiz, banca_rule, list(quiz_questions), answers_map,
+            correct_count, wrong_count, blank_count,
+        )
 
         end_time = timezone.now()
         participation.completed    = True
@@ -1287,6 +1331,8 @@ class ParticipationFinishView(APIView):
             'scoring_rule':     scoring_rule_info,
             'total_questions':  total_questions,
             'percentage':       round((score / total_points * 100) if total_points > 0 else 0, 1),
+            'nota_minima':      quiz.nota_minima,
+            'aprovado':         (score >= quiz.nota_minima) if quiz.nota_minima is not None else None,
             'time_used_seconds': time_used_seconds,
             'answers':          details,
         })
@@ -1365,8 +1411,10 @@ class ParticipationGabaritoView(APIView):
             'attempt_number':    participation.attempt_number,
             'started_at':        participation.start_time.isoformat(),
             'finished_at':       participation.end_time.isoformat() if participation.end_time else None,
-            'score':             participation.score,
-            'total_points':      participation.total_points,
+            'score':             _pontos(participation.score),
+            'total_points':      _pontos(participation.total_points),
+            'nota_minima':       quiz.nota_minima,
+            'aprovado':          (participation.score >= quiz.nota_minima) if quiz.nota_minima is not None else None,
             'correct_count':     correct_count,
             'wrong_count':       len(answers) - correct_count,
             'unanswered_count':  total_questions - len(answers),
@@ -1405,6 +1453,7 @@ class QuizRankingView(APIView):
         'militar':         'Desempate por serviço militar',
         'servico_militar': 'Desempate por serviço militar',
         'menor_tempo':     'Desempate por menor tempo',
+        'cadastro':        'Desempate por cadastro mais antigo',
     }
 
     def _edu_level(self, profile):
@@ -1442,6 +1491,7 @@ class QuizRankingView(APIView):
             'avatar_url':    profile.avatar_url  if profile else None,
             'full_name':     profile.full_name   if profile else (p.user.get_full_name() or p.user.email),
             'email':         p.user.email,
+            'date_joined':   p.user.date_joined,
         }
 
     def _sort_key(self, d, criteria):
@@ -1460,6 +1510,10 @@ class QuizRankingView(APIView):
                 key.append(0 if d['is_military'] else 1)
             elif c == 'menor_tempo':
                 key.append(d['time_seconds'] if d['time_seconds'] is not None else 999_999_999)
+        # Último desempate, sempre aplicado: quem se cadastrou antes no sistema.
+        joined = d.get('date_joined')
+        key.append(joined.timestamp() if joined else float('inf'))
+        key.append(str(d['participation'].user_id))  # ordem estável
         return tuple(key)
 
     def _tiebreak_label(self, prev, curr, criteria):
@@ -1482,6 +1536,8 @@ class QuizRankingView(APIView):
             elif c == 'menor_tempo':
                 if prev['time_seconds'] != curr['time_seconds']:
                     return self._TB_LABELS.get(c)
+        if prev.get('date_joined') != curr.get('date_joined'):
+            return self._TB_LABELS['cadastro']
         return None
 
     def get(self, request, quiz_id):

@@ -246,3 +246,49 @@ class TestVitrineHome:
         client, _ = admin_client
         QuizFactory(title="Encerrado", status="published", end_date=timezone.now() - timedelta(days=1))
         assert "Encerrado" in {q["title"] for q in client.get("/api/simulados/").json()}
+
+
+@pytest.mark.django_db
+class TestRankingDesempateCadastro:
+    """Empate sem critério que separe: fica na frente quem se cadastrou antes."""
+
+    def _participar(self, quiz, user, score, fim):
+        from quizzes.models import Participation
+        p = Participation.objects.create(user=user, quiz=quiz, score=score, total_points=5, completed=True)
+        Participation.objects.filter(pk=p.pk).update(end_time=fim)
+
+    def test_cadastro_mais_antigo_fica_na_frente(self, admin_client):
+        c, admin = admin_client
+        _grant_perm(admin, "view_ranking_simulado")
+        quiz = QuizFactory(status="published", visibility="public")
+        agora = timezone.now()
+        antigo = UserFactory()
+        novo = UserFactory()
+        type(antigo).objects.filter(pk=antigo.pk).update(date_joined=agora - timedelta(days=30))
+        type(novo).objects.filter(pk=novo.pk).update(date_joined=agora - timedelta(days=1))
+        lider = UserFactory()
+        self._participar(quiz, lider, 4, agora)
+        # o novo termina antes, mas o antigo se cadastrou antes
+        self._participar(quiz, novo, 2, agora - timedelta(minutes=5))
+        self._participar(quiz, antigo, 2, agora)
+        ranking = c.get(f"/api/simulados/{quiz.pk}/ranking/").json()["ranking"]
+        ids = [r["user_id"] for r in ranking]
+        assert ids == [str(lider.pk), str(antigo.pk), str(novo.pk)]
+        assert ranking[2]["tiebreak_applied"] == "Desempate por cadastro mais antigo"
+
+    def test_criterio_do_simulado_vem_antes_do_cadastro(self, admin_client):
+        c, admin = admin_client
+        _grant_perm(admin, "view_ranking_simulado")
+        quiz = QuizFactory(status="published", visibility="public", tiebreak_criteria=["maior_idade"])
+        from accounts.models import Profile
+        from datetime import date
+        agora = timezone.now()
+        antigo = UserFactory()
+        novo = UserFactory()
+        type(antigo).objects.filter(pk=antigo.pk).update(date_joined=agora - timedelta(days=30))
+        Profile.objects.filter(user=novo).update(birth_date=date(1970, 1, 1))
+        Profile.objects.filter(user=antigo).update(birth_date=date(2000, 1, 1))
+        self._participar(quiz, antigo, 3, agora)
+        self._participar(quiz, novo, 3, agora)
+        ranking = c.get(f"/api/simulados/{quiz.pk}/ranking/").json()["ranking"]
+        assert [r["user_id"] for r in ranking] == [str(novo.pk), str(antigo.pk)]
