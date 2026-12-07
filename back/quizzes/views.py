@@ -274,14 +274,25 @@ class QuizDetailView(APIView):
 
         return Response(QuizSerializer(quiz, context={'request': request}).data)
 
+    @staticmethod
+    def _dono_pode_gerir(quiz, user):
+        """Quem pode criar simulados gere os próprios (editar, publicar, excluir).
+
+        O POST já cria simulados publicados sem exigir publish_simulado; sem
+        esta regra o dono criava mas depois não conseguia salvar nem excluir.
+        """
+        return str(quiz.creator_id) == str(user.pk) and user_has_perm(user, 'add_simulado')
+
     def patch(self, request, quiz_id):
-        if not user_has_perm(request.user, 'change_simulado'):
-            return Response({'detail': 'Sem permissão para editar simulados.'}, status=status.HTTP_403_FORBIDDEN)
-        if request.data.get('status') == 'published' and not user_has_perm(request.user, 'publish_simulado'):
-            return Response({'detail': 'Sem permissão para publicar simulados.'}, status=status.HTTP_403_FORBIDDEN)
         quiz, err = self._get_quiz(quiz_id, request.user)
         if err:
             return err
+        dono = self._dono_pode_gerir(quiz, request.user)
+        if not dono and not user_has_perm(request.user, 'change_simulado'):
+            return Response({'detail': 'Sem permissão para editar simulados.'}, status=status.HTTP_403_FORBIDDEN)
+        publicando = request.data.get('status') == 'published' and quiz.status != 'published'
+        if publicando and not dono and not user_has_perm(request.user, 'publish_simulado'):
+            return Response({'detail': 'Sem permissão para publicar simulados.'}, status=status.HTTP_403_FORBIDDEN)
         serializer = QuizPatchSerializer(quiz, data=request.data, partial=True)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -289,11 +300,11 @@ class QuizDetailView(APIView):
         return Response(QuizSerializer(quiz, context={'request': request}).data)
 
     def delete(self, request, quiz_id):
-        if not user_has_perm(request.user, 'delete_simulado'):
-            return Response({'detail': 'Sem permissão para excluir simulados.'}, status=status.HTTP_403_FORBIDDEN)
         quiz, err = self._get_quiz(quiz_id, request.user)
         if err:
             return err
+        if not self._dono_pode_gerir(quiz, request.user) and not user_has_perm(request.user, 'delete_simulado'):
+            return Response({'detail': 'Sem permissão para excluir simulados.'}, status=status.HTTP_403_FORBIDDEN)
         quiz.soft_delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

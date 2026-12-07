@@ -335,3 +335,50 @@ class TestQuizValidate:
 
         assert resp.status_code == 200, resp.content
         assert resp.data["valid"] is False
+
+
+@pytest.mark.django_db
+class TestDonoGereProprioSimulado:
+    """Aluno pago com o papel padrão (add/change, sem delete/publish) gere o que criou."""
+
+    @pytest.fixture
+    def aluno(self):
+        user = ParticipantUserFactory()
+        for perm in ("view_simulado", "add_simulado", "change_simulado"):
+            _grant_perm(user, perm)
+        c = APIClient()
+        c.force_authenticate(user=user)
+        return c, user
+
+    def _url(self, quiz_id):
+        return f"/api/simulados/{quiz_id}/"
+
+    def test_edita_simulado_publicado_reenviando_status(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user, status="published")
+        res = c.patch(self._url(quiz.pk), {"title": "Novo", "status": "published"}, format="json")
+        assert res.status_code == 200, res.content
+
+    def test_publica_o_proprio_rascunho(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user, status="draft")
+        res = c.patch(self._url(quiz.pk), {"status": "published"}, format="json")
+        assert res.status_code == 200, res.content
+
+    def test_exclui_o_proprio(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user)
+        res = c.delete(self._url(quiz.pk))
+        assert res.status_code == 204
+        assert Quiz.objects.filter(pk=quiz.pk).count() == 0
+
+    def test_nao_exclui_nem_edita_de_outro(self, aluno):
+        c, _ = aluno
+        quiz = QuizFactory(status="published", visibility="public")
+        assert c.delete(self._url(quiz.pk)).status_code == 403
+        assert c.patch(self._url(quiz.pk), {"title": "x"}, format="json").status_code == 403
+
+    def test_sem_add_simulado_nao_exclui(self, participant_client):
+        c, user = participant_client
+        quiz = QuizFactory(creator=user)
+        assert c.delete(self._url(quiz.pk)).status_code == 403
