@@ -219,3 +219,47 @@ class TestRetesteBanco:
         d = DisciplineFactory(name='Raciocínio Lógico Matemático')
         from django.utils.text import slugify
         assert A.AssemblerAgent._get_or_create_discipline('Raciocínio Lógico-Matemático', slugify).id == d.id
+
+
+class TestReteste2:
+    """Reteste 2 (07/12/2026, f907157)."""
+
+    def test_normas_citadas(self):
+        assert A.normas_citadas('Segundo a Lei nº 4.320/1964 e a NBC T 11') == {'lei 4320', 'nbc t 11'}
+        assert A.normas_citadas('A Lei 4.320 dispõe...') == {'lei 4320'}
+
+    def test_tema_repetido(self):
+        a = A._radicais('A Lei 4.320 classifica a receita orçamentária em corrente e de capital')
+        b = A._radicais('Pela Lei 4.320, a receita orçamentária classifica-se em corrente e de capital')
+        c = A._radicais('No custeio por absorção, os custos fixos são apropriados aos produtos')
+        assert A.tema_repetido(a, b)
+        assert not A.tema_repetido(a, c)
+
+
+@pytest.mark.django_db
+class TestReteste2Banco:
+    def test_especificos_sempre_gerado(self):
+        disc = DisciplineFactory(name='Conhecimentos Específicos')
+        QuestionFactory(discipline=disc, text='No balanço orçamentário, a receita orçamentária prevista é comparada.')
+        ctx = _ctx(orgao='Prefeitura de São José dos Campos')
+        ctx.disciplines = [{'name': 'Conhecimentos Específicos', 'question_count': 5,
+                            'topics': ['Balanço orçamentário', 'Receita orçamentária']}]
+        A.BankSearchAgent().run(ctx)
+        assert ctx.bank_found['Conhecimentos Específicos'] == []
+
+    def test_limite_por_norma(self):
+        disc = DisciplineFactory(name='Contabilidade Pública')
+        textos = [
+            'A Lei 4.320 trata da receita orçamentária corrente.',
+            'Conforme a Lei nº 4.320/1964, o empenho da despesa orçamentária precede a liquidação.',
+            'Segundo a Lei 4.320, os restos a pagar processados correspondem à despesa liquidada.',
+            'O balanço patrimonial do setor público evidencia o ativo circulante e o passivo.',
+        ]
+        qs = [QuestionFactory(discipline=disc, text=t) for t in textos]
+        topicos = ['Lei 4.320: receita e despesa orçamentária, empenho, liquidação, restos a pagar',
+                   'Balanço patrimonial do setor público: ativo e passivo circulante']
+        achadas = A.BankSearchAgent()._search_disc(
+            'Contabilidade Pública', topicos, '', 4, set(), n_alt=qs[0].options.count())
+        com_lei = [q for q in achadas if '4.320' in q.text]
+        assert len(com_lei) == 2
+        assert qs[3] in achadas
