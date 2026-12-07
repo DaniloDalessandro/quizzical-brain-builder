@@ -102,6 +102,18 @@ services:
     networks:
       - quizzical_hml_net
 
+  # Volumes de mídia criados antes do Dockerfile ter /app/media ficaram com dono
+  # root: o backend (usuário django, uid 1001) não gravava imagens (HTTP 500).
+  media-permissions:
+    image: busybox:1.36
+    user: root
+    command: ["sh", "-c", "chown -R 1001:1001 /app/media"]
+    volumes:
+      - nexusia_hml_media:/app/media
+    restart: "no"
+    networks:
+      - quizzical_hml_net
+
   backend:
     build:
       context: ./back
@@ -127,6 +139,8 @@ services:
     environment:
       <<: *hml-env
     depends_on:
+      media-permissions:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
@@ -187,6 +201,8 @@ services:
     environment:
       <<: *hml-env
     depends_on:
+      media-permissions:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
