@@ -188,6 +188,7 @@ class QuizListCreateView(APIView):
             allowed_attempts   = data.get('allowed_attempts', 1),
             max_participants   = data.get('max_participants'),
             cargo              = data.get('cargo', ''),
+            orgao              = data.get('orgao', ''),
             edital             = data.get('edital') or None,
             visibility         = data.get('visibility', 'public'),
             status             = 'published',

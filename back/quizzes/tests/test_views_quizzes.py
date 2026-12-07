@@ -109,7 +109,9 @@ class TestQuizListCreate:
         QuestionFactory(nature=nature, discipline=disc)
         res = c.post(self.url, self._quiz_data(nature, disc), format="json")
         assert res.status_code == 201
-        assert Quiz.objects.filter(title="Meu Simulado").exists()
+        quiz = Quiz.objects.get(title="Meu Simulado")
+        assert quiz.cargo == "Analista Judiciário"
+        assert quiz.orgao == "TRT 1ª Região"  # antes o órgão era descartado
 
     def test_participant_cannot_create_quiz(self, participant_client):
         c, _ = participant_client
