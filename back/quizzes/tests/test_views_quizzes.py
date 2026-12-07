@@ -382,3 +382,14 @@ class TestDonoGereProprioSimulado:
         c, user = participant_client
         quiz = QuizFactory(creator=user)
         assert c.delete(self._url(quiz.pk)).status_code == 403
+
+
+@pytest.mark.django_db
+def test_editar_simulado_sem_cargo_e_orgao(creator_client):
+    """A tela de edição envia cargo/orgao null quando vazios (dava 400)."""
+    c, user = creator_client
+    quiz = QuizFactory(creator=user, cargo='', orgao='')
+    res = c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo título", "cargo": None, "orgao": None}, format="json")
+    assert res.status_code == 200, res.content
+    quiz.refresh_from_db()
+    assert quiz.title == "Novo título" and quiz.cargo == '' and quiz.orgao == ''

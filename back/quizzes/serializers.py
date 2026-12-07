@@ -440,6 +440,16 @@ class QuizCreateSerializer(serializers.Serializer):
 
 class QuizPatchSerializer(serializers.ModelSerializer):
     """PATCH /api/simulados/{id}/ – atualização parcial (status, is_active, etc.)."""
+    # A tela de edição manda null quando o campo está vazio; no banco é ''.
+    cargo = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+    orgao = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+
+    def validate_cargo(self, value):
+        return value or ''
+
+    def validate_orgao(self, value):
+        return value or ''
+
     class Meta:
         model  = Quiz
         fields = ['title', 'description', 'status', 'visibility', 'is_active',
