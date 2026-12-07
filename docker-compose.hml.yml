@@ -1,0 +1,262 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# HOMOLOGACAO — Stack backend NexusIA
+# Ambiente completamente isolado de producao:
+#   Rede:    quizzical_hml_net (privada)
+#   Volumes: quizzical_hml_postgres / redis / media
+#   Dominio: hml.nexusimulator.com
+#   Traefik: routers hml-* (sem conflito com nexus-*)
+#
+# Deploy: Dokploy compose separado, branch develop
+# NUNCA compartilha banco, Redis, rede ou volumes com producao.
+# ─────────────────────────────────────────────────────────────────────────────
+
+x-hml-env: &hml-env
+  DJANGO_SETTINGS_MODULE: core.settings
+  ENVIRONMENT:            homologation
+  SECRET_KEY:             ${SECRET_KEY}
+  DEBUG:                  "False"
+  COOKIE_SECURE:          ${COOKIE_SECURE:-True}
+  ALLOWED_HOSTS:          ${ALLOWED_HOSTS:-hml.nexusimulator.com,localhost}
+  DB_ENGINE:              django.db.backends.postgresql
+  DB_NAME:                ${DB_NAME:-nexusia_hml}
+  DB_USER:                ${DB_USER:-nexusia_hml}
+  DB_PASSWORD:            ${DB_PASSWORD:-}
+  DB_HOST:                db
+  DB_PORT:                "5432"
+  REDIS_URL:              redis://redis:6379/0
+  CELERY_BROKER_URL:      redis://redis:6379/0
+  FRONTEND_URL:           ${FRONTEND_URL:-https://hml.nexusimulator.com}
+  CORS_ALLOWED_ORIGINS:   ${CORS_ALLOWED_ORIGINS:-https://hml.nexusimulator.com}
+  CORS_EXTRA_ORIGIN_REGEX: ""
+  CSRF_TRUSTED_ORIGINS:   ${CSRF_TRUSTED_ORIGINS:-https://hml.nexusimulator.com}
+  DEEPSEEK_API_KEY:       ${DEEPSEEK_API_KEY:-}
+  EMBEDDING_API_URL:      ${EMBEDDING_API_URL:-https://api.deepseek.com/v1/embeddings}
+  EMBEDDING_MODEL:        ${EMBEDDING_MODEL:-text-embedding-ada-002}
+  JWT_ACCESS_MINUTES:     ${JWT_ACCESS_MINUTES:-60}
+  JWT_REFRESH_DAYS:       ${JWT_REFRESH_DAYS:-30}
+  GOOGLE_CLIENT_ID:       ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET:   ${GOOGLE_CLIENT_SECRET:-}
+  GOOGLE_REDIRECT_URI:    ${GOOGLE_REDIRECT_URI:-https://hml.nexusimulator.com/auth/callback}
+  EMAIL_BACKEND:          ${EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
+  EMAIL_HOST:             ${EMAIL_HOST:-smtp.hostinger.com}
+  EMAIL_PORT:             ${EMAIL_PORT:-587}
+  EMAIL_USE_TLS:          ${EMAIL_USE_TLS:-True}
+  EMAIL_HOST_USER:        ${EMAIL_HOST_USER:-}
+  EMAIL_HOST_PASSWORD:    ${EMAIL_HOST_PASSWORD:-}
+  DEFAULT_FROM_EMAIL:     ${DEFAULT_FROM_EMAIL:-NexusIA HML <noreply@nexusimulator.com>}
+  SENTRY_DSN:             ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT:     homologation
+  SENTRY_RELEASE:         ${APP_VERSION:-0.0.0}
+  APP_VERSION:            ${APP_VERSION:-0.0.0}
+  SENTRY_TRACES_RATE:     "0.05"
+  SENTRY_PROFILES_RATE:   "0.05"
+  RUN_MIGRATIONS:         ${RUN_MIGRATIONS:-true}
+  # Senha das 4 contas fixas de teste (criar_usuarios_teste); vazio = senha aleatória (sem login)
+  HML_TEST_USERS_PASSWORD: ${HML_TEST_USERS_PASSWORD:-}
+  # Pagamentos: em HML use chaves de TESTE do Stripe (secrets *_HML no GitHub)
+  STRIPE_SECRET_KEY:       ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET:   ${STRIPE_WEBHOOK_SECRET:-}
+  REVENUECAT_API_KEY:      ${REVENUECAT_API_KEY:-}
+  REVENUECAT_WEBHOOK_AUTH: ${REVENUECAT_WEBHOOK_AUTH:-}
+
+services:
+
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${DB_NAME:-nexusia_hml}
+      POSTGRES_USER:     ${DB_USER:-nexusia_hml}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+      # DB_PASSWORD e vazio (trust auth, ver README). Sem isto a imagem do Postgres
+      # recusa inicializar um volume novo e o container fica em loop (Restarting).
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - nexusia_hml_postgres:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    command: postgres -c hba_file=/etc/postgresql/pg_hba.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nexusia_hml}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - quizzical_hml_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 128mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - nexusia_hml_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - quizzical_hml_net
+
+  backend:
+    build:
+      context: ./back
+      dockerfile: Dockerfile
+    # Fase 2 (GHCR): image: ${BACKEND_IMAGE:-ghcr.io/danilodalesandro/quizzical-brain-builder/backend:hml}
+    image: nexusia-hml-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    command: >
+      sh -c "
+        if [ \"$$RUN_MIGRATIONS\" = 'true' ]; then
+          echo '[hml-deploy] Rodando migrations...' &&
+          python manage.py migrate --noinput ||
+          { echo '[hml-deploy] ERRO: migrate falhou — abortando'; exit 1; } &&
+          { python manage.py criar_usuarios_teste ||
+            echo '[hml-deploy] AVISO: contas de teste nao criadas'; }
+        else
+          echo '[hml-deploy] RUN_MIGRATIONS=false — pulando migrate'
+        fi &&
+        exec gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 600 --graceful-timeout 30 --access-logfile - --error-logfile -
+      "
+    volumes:
+      - nexusia_hml_media:/app/media
+    environment:
+      <<: *hml-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/live/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    networks:
+      quizzical_hml_net:
+        # nome exclusivo: 'backend' e ambiguo na dokploy-network (outros projetos)
+        aliases: [nexus-hml-backend]
+
+  daphne:
+    image: nexusia-hml-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    command: daphne -b 0.0.0.0 -p 9000 core.asgi:application
+    volumes:
+      - nexusia_hml_media:/app/media
+    environment:
+      <<: *hml-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/api/health/live/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.nexus-hml-ws.rule=Host(`hml.nexusimulator.com`) && PathPrefix(`/ws/`)
+      - traefik.http.routers.nexus-hml-ws.entrypoints=web
+      - traefik.http.routers.nexus-hml-ws.priority=200
+      - traefik.http.services.nexus-hml-ws-svc.loadbalancer.server.port=9000
+    networks:
+      quizzical_hml_net:
+        aliases: [nexus-hml-daphne]
+      dokploy-network: {}
+
+  celery:
+    image: nexusia-hml-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    command: >
+      celery -A core worker
+      --loglevel=info
+      --concurrency=1
+      --max-tasks-per-child=50
+      --hostname=celery-hml@%h
+    volumes:
+      - nexusia_hml_media:/app/media
+    environment:
+      <<: *hml-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - quizzical_hml_net
+
+  celery-beat:
+    image: nexusia-hml-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    command: >
+      celery -A core beat
+      --loglevel=info
+      --schedule /tmp/celerybeat-hml-schedule
+    volumes:
+      - nexusia_hml_media:/app/media
+    environment:
+      <<: *hml-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - quizzical_hml_net
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx/nginx.hml.conf:/etc/nginx/conf.d/default.conf:ro
+      - nexusia_hml_media:/app/media:ro
+    labels:
+      - app.environment=homologation
+      - app.version=${APP_VERSION:-0.0.0}
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      # HTTPS HML
+      - traefik.http.routers.nexus-hml.rule=Host(`hml.nexusimulator.com`)
+      - traefik.http.routers.nexus-hml.entrypoints=websecure
+      - traefik.http.routers.nexus-hml.tls=true
+      - traefik.http.routers.nexus-hml.tls.certresolver=letsencrypt
+      - traefik.http.services.nexus-hml.loadbalancer.server.port=80
+      # HTTP -> HTTPS redirect HML
+      - traefik.http.routers.nexus-hml-http.rule=Host(`hml.nexusimulator.com`)
+      - traefik.http.routers.nexus-hml-http.entrypoints=web
+      - traefik.http.routers.nexus-hml-http.middlewares=nexus-hml-https-redirect
+      - traefik.http.middlewares.nexus-hml-https-redirect.redirectscheme.scheme=https
+      - traefik.http.middlewares.nexus-hml-https-redirect.redirectscheme.permanent=false
+    depends_on:
+      backend:
+        condition: service_started
+      daphne:
+        condition: service_started
+    networks:
+      - quizzical_hml_net
+      - dokploy-network
+
+volumes:
+  nexusia_hml_postgres:
+    name: nexusia_hml_postgres
+  nexusia_hml_redis:
+    name: nexusia_hml_redis
+  nexusia_hml_media:
+    name: nexusia_hml_media
+
+networks:
+  quizzical_hml_net:
+    name: quizzical_hml_net
+    driver: bridge
+  dokploy-network:
+    external: true
+    name: dokploy-network

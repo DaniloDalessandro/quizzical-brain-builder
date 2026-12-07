@@ -1,0 +1,294 @@
+name: Deploy HML
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      skip_smoke_tests:
+        description: 'Pular smoke tests (nao recomendado)'
+        required: false
+        default: 'false'
+
+# Apenas um deploy HML por vez
+concurrency:
+  group: deploy-hml
+  cancel-in-progress: true
+
+env:
+  APP_VERSION: ${{ github.sha }}
+
+jobs:
+  # ── Build e push de imagens para GHCR ──────────────────────────────────────
+  build-and-push:
+    name: Build & Push Images (GHCR)
+    runs-on: ubuntu-latest
+    outputs:
+      backend_image: ${{ steps.meta-backend.outputs.tags }}
+      frontend_image: ${{ steps.meta-frontend.outputs.tags }}
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Meta — backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/quizzical-backend
+          tags: |
+            type=raw,value=sha-${{ github.sha }}
+            type=raw,value=hml
+
+      - name: Build e push — backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./back
+          file: ./back/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Meta — frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/quizzical-frontend
+          tags: |
+            type=raw,value=sha-${{ github.sha }}
+            type=raw,value=hml
+
+      - name: Build e push — frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./front
+          file: ./front/Dockerfile
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+            NEXT_PUBLIC_ENV=homologation
+            NEXT_PUBLIC_APP_VERSION=${{ github.sha }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── Imagem do frontend de PRODUCAO ─────────────────────────────────────────
+  # NEXT_PUBLIC_* e embutido no build: a imagem de HML (NEXT_PUBLIC_ENV=homologation)
+  # nao serve para producao. Este job gera, do MESMO commit, a imagem de producao
+  # que o deploy-prod.yml usa quando este SHA for lancado. Roda em paralelo e nao
+  # atrasa o deploy de HML. (Antes o servidor de producao fazia o build e o Dokploy
+  # cancelava por demora.)
+  build-frontend-prod:
+    name: Build & Push Frontend PROD (GHCR)
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase owner
+        run: echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: Build e push — frontend PROD
+        uses: docker/build-push-action@v5
+        with:
+          context: ./front
+          file: ./front/Dockerfile
+          push: true
+          tags: ghcr.io/${{ env.OWNER }}/quizzical-frontend:prod-sha-${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+            NEXT_PUBLIC_ENV=production
+            NEXT_PUBLIC_APP_VERSION=${{ github.sha }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+          cache-from: type=gha,scope=frontend-prod
+          cache-to: type=gha,mode=max,scope=frontend-prod
+
+  # ── Deploy HML backend ──────────────────────────────────────────────────────
+  deploy-hml-backend:
+    name: Deploy HML Backend
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    environment: homologation
+
+    steps:
+      - name: Login Dokploy
+        run: |
+          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
+            -c /tmp/dokploy_cookies.txt)
+          [ "$HTTP" = "200" ] || { echo "Login falhou HTTP $HTTP"; exit 1; }
+          echo "Login OK"
+
+      - name: Atualizar env HML backend e redeploy
+        run: |
+          echo "DEPLOY_START=$(date -u -d '-30 seconds' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_ENV"
+          SHA="${{ github.sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          BACKEND_IMAGE="ghcr.io/${OWNER}/quizzical-backend:sha-${SHA}"
+          FRONTEND_IMAGE="ghcr.io/${OWNER}/quizzical-frontend:sha-${SHA}"
+
+          # CRITICO: incluir TODOS os vars obrigatorios (compose.update substitui inteiro)
+          ENV_VARS="SECRET_KEY=${{ secrets.SECRET_KEY }}\nDB_NAME=${{ secrets.DB_NAME_HML }}\nDB_USER=${{ secrets.DB_USER_HML }}\nDB_PASSWORD=${{ secrets.DB_PASSWORD }}\nDEEPSEEK_API_KEY=${{ secrets.DEEPSEEK_API_KEY }}\nGOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}\nGOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}\nEMAIL_HOST_PASSWORD=${{ secrets.EMAIL_HOST_PASSWORD }}\nSENTRY_DSN=${{ secrets.SENTRY_DSN }}\nAPP_VERSION=${SHA}\nSENTRY_ENVIRONMENT=homologation\nSENTRY_RELEASE=${SHA}\nBACKEND_IMAGE=${BACKEND_IMAGE}\nFRONTEND_IMAGE=${FRONTEND_IMAGE}\nCOOKIE_SECURE=True\nRUN_MIGRATIONS=true\nHML_TEST_USERS_PASSWORD=${{ secrets.HML_TEST_USERS_PASSWORD }}\nALLOWED_HOSTS=hml.nexusimulator.com,localhost\nCORS_ALLOWED_ORIGINS=https://hml.nexusimulator.com\nCSRF_TRUSTED_ORIGINS=https://hml.nexusimulator.com\nFRONTEND_URL=https://hml.nexusimulator.com\nGOOGLE_REDIRECT_URI=https://hml.nexusimulator.com/auth/callback\nEMAIL_BACKEND=django.core.mail.backends.console.EmailBackend\nEMAIL_HOST_USER=support@nexusimulator.com\nDEFAULT_FROM_EMAIL=NexusIA HML <noreply@nexusimulator.com>\nSTRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY_HML }}\nSTRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET_HML }}\nREVENUECAT_API_KEY=${{ secrets.REVENUECAT_API_KEY }}\nREVENUECAT_WEBHOOK_AUTH=${{ secrets.REVENUECAT_WEBHOOK_AUTH }}"
+
+          # Atualiza env
+          UPDATE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.update" \
+            -H "Content-Type: application/json" \
+            -b /tmp/dokploy_cookies.txt \
+            -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_HML_BACKEND_COMPOSE_ID }}\",\"env\":\"${ENV_VARS}\"}}")
+          [ "$UPDATE" = "200" ] || { echo "Update env falhou HTTP $UPDATE"; exit 1; }
+
+          # Redeploy (retry: compose.update pode acionar auto-deploy primeiro)
+          for i in 1 2 3; do
+            DEPLOY=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.deploy" \
+              -H "Content-Type: application/json" \
+              -b /tmp/dokploy_cookies.txt \
+              -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_HML_BACKEND_COMPOSE_ID }}\"}}")
+            [ "$DEPLOY" = "200" ] && { echo "Backend HML deploy disparado (SHA: ${SHA:0:8})"; break; }
+            echo "Tentativa $i falhou HTTP $DEPLOY — aguardando 30s..."
+            [ $i -lt 3 ] && sleep 30
+          done
+          [ "$DEPLOY" = "200" ] || { echo "Deploy backend HML falhou HTTP $DEPLOY apos 3 tentativas"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Aguardar resultado do deploy no Dokploy
+        run: bash scripts/dokploy-wait.sh "${{ secrets.DOKPLOY_URL }}" "${{ secrets.DOKPLOY_HML_BACKEND_COMPOSE_ID }}" "$DEPLOY_START"
+
+  # ── Deploy HML frontend ─────────────────────────────────────────────────────
+  deploy-hml-frontend:
+    name: Deploy HML Frontend
+    runs-on: ubuntu-latest
+    needs: deploy-hml-backend
+    environment: homologation
+
+    steps:
+      - name: Login Dokploy
+        run: |
+          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
+            -c /tmp/dokploy_cookies.txt)
+          [ "$HTTP" = "200" ] || { echo "Login falhou HTTP $HTTP"; exit 1; }
+
+      - name: Atualizar env HML frontend e redeploy
+        run: |
+          echo "DEPLOY_START=$(date -u -d '-30 seconds' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_ENV"
+          SHA="${{ github.sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          FRONTEND_IMAGE="ghcr.io/${OWNER}/quizzical-frontend:sha-${SHA}"
+
+          ENV_VARS="APP_VERSION=${SHA}\nNEXT_PUBLIC_ENV=homologation\nNEXT_PUBLIC_APP_VERSION=${SHA}\nFRONTEND_IMAGE=${FRONTEND_IMAGE}\nNEXT_BACKEND_URL=http://backend:8000/api\nNEXT_PUBLIC_API_URL=\nNEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}\nNEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}"
+
+          UPDATE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.update" \
+            -H "Content-Type: application/json" \
+            -b /tmp/dokploy_cookies.txt \
+            -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_HML_FRONTEND_COMPOSE_ID }}\",\"env\":\"${ENV_VARS}\"}}")
+          [ "$UPDATE" = "200" ] || { echo "Update env falhou HTTP $UPDATE"; exit 1; }
+
+          for i in 1 2 3; do
+            DEPLOY=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.deploy" \
+              -H "Content-Type: application/json" \
+              -b /tmp/dokploy_cookies.txt \
+              -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_HML_FRONTEND_COMPOSE_ID }}\"}}")
+            [ "$DEPLOY" = "200" ] && { echo "Frontend HML deploy disparado"; break; }
+            echo "Tentativa $i falhou HTTP $DEPLOY — aguardando 30s..."
+            [ $i -lt 3 ] && sleep 30
+          done
+          [ "$DEPLOY" = "200" ] || { echo "Deploy frontend HML falhou HTTP $DEPLOY apos 3 tentativas"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Aguardar resultado do deploy no Dokploy
+        run: bash scripts/dokploy-wait.sh "${{ secrets.DOKPLOY_URL }}" "${{ secrets.DOKPLOY_HML_FRONTEND_COMPOSE_ID }}" "$DEPLOY_START"
+
+  # ── Smoke Tests HML ─────────────────────────────────────────────────────────
+  smoke-tests-hml:
+    name: Smoke Tests HML
+    runs-on: ubuntu-latest
+    needs: deploy-hml-frontend
+    if: ${{ github.event.inputs.skip_smoke_tests != 'true' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aguardar estabilizacao (60s)
+        run: sleep 60
+
+      - name: Smoke tests em HML
+        run: bash scripts/smoke-test.sh https://hml.nexusimulator.com
+        env:
+          BASE_URL: https://hml.nexusimulator.com
+
+      - name: Health ready check
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 \
+            "https://hml.nexusimulator.com/api/health/ready/")
+          if [ "$STATUS" != "200" ]; then
+            echo "Health ready retornou $STATUS — verificar banco/Redis"
+            curl -s "https://hml.nexusimulator.com/api/health/ready/" | head -200
+            exit 1
+          fi
+          echo "Health ready OK"
+
+  # ── Sumario ─────────────────────────────────────────────────────────────────
+  summary:
+    name: Sumario Deploy HML
+    runs-on: ubuntu-latest
+    needs: [smoke-tests-hml]
+    if: always()
+
+    steps:
+      - name: Resultado
+        run: |
+          if [ "${{ needs.smoke-tests-hml.result }}" = "success" ]; then
+            echo "Deploy HML concluido com sucesso"
+            echo "SHA: ${{ github.sha }}"
+            echo "URL: https://hml.nexusimulator.com"
+          else
+            echo "Deploy HML falhou — verificar logs acima"
+            exit 1
+          fi

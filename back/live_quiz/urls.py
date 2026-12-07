@@ -1,0 +1,35 @@
+from django.urls import path
+from .views import (
+    LiveQuizListCreateView,
+    LiveQuizDetailView,
+    JoinByCodeView,
+    LiveQuizJoinView,
+    LiveQuizStartView,
+    LiveQuizAnswerView,
+    LiveQuizNextQuestionView,
+    LiveQuizCancelView,
+    LiveQuizRestartView,
+    LiveQuizRankingView,
+    LiveQuizCloseQuestionView,
+    LiveQuizInviteUsersView,
+    RemoveParticipantView,
+    UserSearchView,
+)
+
+urlpatterns = [
+    path("",                                         LiveQuizListCreateView.as_view(),    name="live-quiz-list"),
+    path("join-by-code/",                            JoinByCodeView.as_view(),            name="live-quiz-join-by-code"),
+    path("users/search/",                            UserSearchView.as_view(),            name="live-quiz-user-search"),
+    path("<uuid:pk>/",                               LiveQuizDetailView.as_view(),        name="live-quiz-detail"),
+    path("<uuid:pk>/join/",                          LiveQuizJoinView.as_view(),          name="live-quiz-join"),
+    path("<uuid:pk>/start/",                         LiveQuizStartView.as_view(),         name="live-quiz-start"),
+    path("<uuid:pk>/answer/",                        LiveQuizAnswerView.as_view(),        name="live-quiz-answer"),
+    path("<uuid:pk>/next/",                          LiveQuizNextQuestionView.as_view(),  name="live-quiz-next"),
+    path("<uuid:pk>/close-question/",                LiveQuizCloseQuestionView.as_view(), name="live-quiz-close-q"),
+    path("<uuid:pk>/cancel/",                        LiveQuizCancelView.as_view(),        name="live-quiz-cancel"),
+    path("<uuid:pk>/restart/",                       LiveQuizRestartView.as_view(),       name="live-quiz-restart"),
+    path("<uuid:pk>/ranking/",                       LiveQuizRankingView.as_view(),       name="live-quiz-ranking"),
+    path("<uuid:pk>/invite/",                        LiveQuizInviteUsersView.as_view(),   name="live-quiz-invite"),
+    path("<uuid:pk>/participants/<uuid:participant_pk>/remove/",
+         RemoveParticipantView.as_view(),            name="live-quiz-remove-participant"),
+]

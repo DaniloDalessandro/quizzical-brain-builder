@@ -1,0 +1,70 @@
+# Django
+Django==5.2.7
+asgiref==3.11.1
+sqlparse==0.5.3
+tzdata==2025.2
+
+# REST + JWT
+djangorestframework==3.16.0
+djangorestframework_simplejwt==5.5.0
+PyJWT==2.9.0
+
+# CORS + config
+django-cors-headers==4.7.0
+python-decouple==3.8
+
+# Banco de dados
+psycopg[binary]==3.3.2
+
+# WSGI
+gunicorn==23.0.0
+
+# HTTP
+requests==2.32.3
+
+# IA / leitura de arquivos
+PyMuPDF==1.25.5
+Pillow==12.2.0
+pypdf==6.12.2
+pdfplumber==0.11.9
+python-docx==1.2.0
+openpyxl==3.1.5
+
+# AGNO (framework multi-agente) — DeepSeek via API compatível com OpenAI
+agno>=1.4.0
+openai>=1.0.0
+sqlalchemy>=2.0.0
+
+# pgvector — busca vetorial no PostgreSQL (requer imagem pgvector/pgvector:pg16+)
+pgvector>=0.3.0
+
+# Celery + Redis (broker Redis — sem RabbitMQ em produção)
+celery==5.3.6
+# kombu fixado: o celery 5.3.6 aceita kombu <6.0, e o kombu 5.6+ exige redis-py >= 6.1.
+# Sem fixar, o build pegava o 5.7 e o worker/beat caíam em loop (VersionMismatch).
+kombu==5.5.4
+redis==5.0.1
+django-redis==5.4.0
+
+# WebSocket (Django Channels + Redis layer)
+channels==4.2.2
+channels-redis==4.2.1
+daphne==4.1.2
+
+# OpenAPI / Swagger
+drf-spectacular==0.28.0
+
+# Google OAuth (validação de id_token)
+google-auth>=2.0.0
+
+# Monitoramento de erros e performance
+sentry-sdk[django]==2.29.1
+
+# Stripe
+stripe==12.3.0
+
+# Testing
+pytest==8.3.5
+pytest-django==4.9.0
+pytest-asyncio==0.25.3
+pytest-cov==6.1.0

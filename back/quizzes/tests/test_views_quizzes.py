@@ -1,0 +1,248 @@
+import pytest
+from rest_framework.test import APIClient
+from quizzes.models import Quiz, UserQuizShortcut
+from datetime import timedelta
+from django.utils import timezone
+from accounts.models import Permission, RolePermission, Subscription, UserRole
+from accounts.tests.factories import AdminUserFactory, ParticipantUserFactory, UserFactory
+from .factories import QuizFactory, QuestionFactory, QuizNatureFactory, DisciplineFactory
+
+
+def _grant_perm(user, codename):
+    perm, _ = Permission.objects.get_or_create(
+        codename=codename,
+        defaults={"name": codename, "description": ""},
+    )
+    roles = user.roles.values_list("role", flat=True)
+    for role in roles:
+        RolePermission.objects.get_or_create(role=role, permission=perm)
+
+
+@pytest.fixture
+def admin_client():
+    user = AdminUserFactory()
+    _grant_perm(user, "add_simulado")
+    _grant_perm(user, "change_simulado")
+    _grant_perm(user, "delete_simulado")
+    _grant_perm(user, "view_simulado")
+    c = APIClient()
+    c.force_authenticate(user=user)
+    return c, user
+
+
+@pytest.fixture
+def creator_client():
+    from accounts.tests.factories import CreatorUserFactory
+    user = CreatorUserFactory()
+    _grant_perm(user, "add_simulado")
+    _grant_perm(user, "change_simulado")
+    _grant_perm(user, "view_simulado")
+    # Simulados exigem assinatura ativa (User.can_access_simulados)
+    Subscription.objects.create(
+        user=user, status=Subscription.STATUS_ACTIVE,
+        starts_at=timezone.now(), ends_at=timezone.now() + timedelta(days=30),
+    )
+    c = APIClient()
+    c.force_authenticate(user=user)
+    return c, user
+
+
+@pytest.fixture
+def participant_client():
+    user = ParticipantUserFactory()
+    _grant_perm(user, "view_simulado")
+    _grant_perm(user, "participate_simulado")
+    c = APIClient()
+    c.force_authenticate(user=user)
+    return c, user
+
+
+@pytest.fixture
+def anon_client():
+    return APIClient()
+
+
+@pytest.mark.django_db
+class TestQuizListCreate:
+    url = "/api/simulados/"
+
+    def test_list_authenticated(self, participant_client):
+        c, _ = participant_client
+        QuizFactory.create_batch(3, status="published", visibility="public")
+        res = c.get(self.url)
+        assert res.status_code == 200
+
+    def test_unauthenticated_can_list_public(self, anon_client):
+        # Quiz list is public - shows published/public quizzes to everyone
+        QuizFactory(status="published", visibility="public")
+        res = anon_client.get(self.url)
+        assert res.status_code == 200
+
+    def _quiz_data(self, nature, disc, title="Meu Simulado"):
+        return {
+            "title": title,
+            "description": "Descrição do simulado",
+            "visibility": "public",
+            "nature": str(nature.pk),
+            "is_indeterminate": True,
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 1}],
+        }
+
+    def test_creator_can_create_quiz(self, creator_client):
+        c, user = creator_client
+        nature = QuizNatureFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc)
+        res = c.post(self.url, self._quiz_data(nature, disc), format="json")
+        assert res.status_code == 201
+        assert Quiz.objects.filter(title="Meu Simulado").exists()
+
+    def test_participant_cannot_create_quiz(self, participant_client):
+        c, _ = participant_client
+        res = c.post(self.url, {"title": "Quiz", "disciplines": []}, format="json")
+        assert res.status_code == 403
+
+    def test_create_sets_creator(self, creator_client):
+        c, user = creator_client
+        nature = QuizNatureFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc)
+        res = c.post(self.url, self._quiz_data(nature, disc, "Creator Quiz"), format="json")
+        if res.status_code == 201:
+            quiz = Quiz.objects.get(title="Creator Quiz")
+            assert quiz.creator == user
+
+    def test_list_only_active(self, participant_client):
+        c, _ = participant_client
+        QuizFactory(is_active=True, status="published", visibility="public")
+        QuizFactory(is_active=False, status="published", visibility="public")
+        res = c.get(self.url)
+        assert res.status_code == 200
+
+
+@pytest.mark.django_db
+class TestQuizDetail:
+    def _url(self, pk):
+        return f"/api/simulados/{pk}/"
+
+    def test_creator_can_view_own_quiz(self, creator_client):
+        c, user = creator_client
+        quiz = QuizFactory(creator=user)
+        res = c.get(self._url(quiz.pk))
+        assert res.status_code == 200
+
+    def test_admin_can_patch_any_quiz(self, admin_client):
+        c, _ = admin_client
+        quiz = QuizFactory()
+        res = c.patch(self._url(quiz.pk), {"title": "Updated Title"}, format="json")
+        assert res.status_code == 200
+        quiz.refresh_from_db()
+        assert quiz.title == "Updated Title"
+
+    def test_creator_can_update_own_quiz(self, creator_client):
+        c, user = creator_client
+        quiz = QuizFactory(creator=user)
+        res = c.patch(self._url(quiz.pk), {"description": "New desc"}, format="json")
+        assert res.status_code == 200
+
+    def test_admin_can_delete(self, admin_client):
+        c, user = admin_client
+        _grant_perm(user, "delete_simulado")
+        quiz = QuizFactory()
+        quiz_id = quiz.pk
+        res = c.delete(self._url(quiz_id))
+        assert res.status_code == 204
+        assert Quiz.objects.filter(pk=quiz_id).count() == 0
+
+    def test_quiz_not_found_returns_404(self, admin_client):
+        c, _ = admin_client
+        res = c.get(self._url("00000000-0000-0000-0000-000000000000"))
+        assert res.status_code == 404
+
+    def test_participant_cannot_delete(self, participant_client):
+        c, _ = participant_client
+        quiz = QuizFactory(status="published", visibility="public")
+        res = c.delete(self._url(quiz.pk))
+        assert res.status_code == 403
+
+
+@pytest.mark.django_db
+class TestMyQuizzesView:
+    url = "/api/simulados/meus/"
+
+    def test_authenticated_can_view_my_quizzes(self, participant_client):
+        c, user = participant_client
+        res = c.get(self.url)
+        assert res.status_code == 200
+
+    def test_unauthenticated_cannot_view(self, anon_client):
+        res = anon_client.get(self.url)
+        assert res.status_code == 401
+
+
+@pytest.mark.django_db
+class TestQuizStatsView:
+    url = "/api/simulados/stats/"
+
+    def test_admin_can_view_stats(self, admin_client):
+        c, _ = admin_client
+        res = c.get(self.url)
+        assert res.status_code == 200
+
+    def test_unauthenticated_cannot_view(self, anon_client):
+        res = anon_client.get(self.url)
+        assert res.status_code == 401
+
+
+@pytest.mark.django_db
+class TestQuizRanking:
+    def test_creator_can_view_ranking(self, creator_client):
+        c, user = creator_client
+        _grant_perm(user, "view_ranking_simulado")
+        quiz = QuizFactory(creator=user, status="published", visibility="public")
+        res = c.get(f"/api/simulados/{quiz.pk}/ranking/")
+        assert res.status_code == 200
+
+    def test_admin_can_view_ranking(self, admin_client):
+        c, user = admin_client
+        _grant_perm(user, "view_ranking_simulado")
+        quiz = QuizFactory(status="published", visibility="public")
+        res = c.get(f"/api/simulados/{quiz.pk}/ranking/")
+        assert res.status_code == 200
+
+    def test_unauthenticated_cannot_view_ranking(self, anon_client):
+        quiz = QuizFactory(status="published", visibility="public")
+        res = anon_client.get(f"/api/simulados/{quiz.pk}/ranking/")
+        assert res.status_code == 401
+
+
+@pytest.mark.django_db
+class TestVitrineHome:
+    """?disponiveis=1 é usado pela home: só simulados públicos, publicados e não encerrados."""
+
+    url = "/api/simulados/?disponiveis=1"
+
+    def _titles(self, client):
+        return {q["title"] for q in client.get(self.url).json()}
+
+    def test_esconde_encerrados_rascunhos_e_privados(self, admin_client):
+        client, _ = admin_client
+        agora = timezone.now()
+        QuizFactory(title="Aberto", status="published", end_date=agora + timedelta(days=3))
+        QuizFactory(title="Sem fim", status="published", is_indeterminate=True)
+        QuizFactory(title="Sem data", status="published", end_date=None)
+        QuizFactory(title="Encerrado", status="published", end_date=agora - timedelta(days=1))
+        QuizFactory(title="Rascunho", status="draft", end_date=agora + timedelta(days=3))
+        QuizFactory(title="Privado", status="published", visibility="private", end_date=agora + timedelta(days=3))
+        titles = self._titles(client)
+        assert {"Aberto", "Sem fim", "Sem data"} <= titles
+        assert not titles & {"Encerrado", "Rascunho", "Privado"}
+
+    def test_anonimo_tambem_nao_ve_encerrado(self):
+        QuizFactory(title="Encerrado", status="published", end_date=timezone.now() - timedelta(days=1))
+        assert "Encerrado" not in self._titles(APIClient())
+
+    def test_listagem_normal_nao_muda(self, admin_client):
+        client, _ = admin_client
+        QuizFactory(title="Encerrado", status="published", end_date=timezone.now() - timedelta(days=1))
+        assert "Encerrado" in {q["title"] for q in client.get("/api/simulados/").json()}

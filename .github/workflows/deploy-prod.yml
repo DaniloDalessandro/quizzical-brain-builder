@@ -1,0 +1,395 @@
+name: Deploy PROD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: 'Forcao deploy mesmo sem SHA no GHCR (nao recomendado)'
+        required: false
+        default: 'false'
+
+# Producao: apenas um deploy por vez, NUNCA cancela no meio
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  APP_VERSION: ${{ github.sha }}
+
+jobs:
+  # ── Validacao pre-deploy ────────────────────────────────────────────────────
+  validate:
+    name: Validar SHA e imagem
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: read
+
+    outputs:
+      backend_image: ${{ steps.check-images.outputs.backend_image }}
+      frontend_image: ${{ steps.check-images.outputs.frontend_image }}
+      images_exist: ${{ steps.check-images.outputs.exist }}
+      deploy_sha: ${{ steps.resolve-sha.outputs.sha }}
+
+    steps:
+      - name: Checkout (necessario para resolver SHA do parent em merge commits)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Resolver SHA da imagem (parent de develop em merge commits)
+        id: resolve-sha
+        run: |
+          PARENTS=$(git log --pretty=format:"%P" -n 1 ${{ github.sha }})
+          PARENT_COUNT=$(echo "$PARENTS" | wc -w)
+          if [ "$PARENT_COUNT" -ge 2 ]; then
+            # Merge commit: 2o parent e o HEAD do develop (onde a imagem foi buildada)
+            SHA=$(echo "$PARENTS" | awk '{print $2}')
+            echo "Merge commit detectado — usando SHA do develop: $SHA"
+          else
+            SHA="${{ github.sha }}"
+            echo "Commit direto — usando SHA: $SHA"
+          fi
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+
+      - name: Login GHCR (leitura)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verificar se imagens HML existem no GHCR
+        id: check-images
+        run: |
+          SHA="${{ steps.resolve-sha.outputs.sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          BACKEND="ghcr.io/${OWNER}/quizzical-backend:sha-${SHA}"
+          # Frontend: imagem de PRODUCAO do mesmo SHA (NEXT_PUBLIC_ENV=production),
+          # gerada pelo job build-frontend-prod do deploy-hml.yml. A :sha-* e a de HML.
+          FRONTEND="ghcr.io/${OWNER}/quizzical-frontend:prod-sha-${SHA}"
+
+          BACKEND_OK=false
+          FRONTEND_OK=false
+
+          if docker manifest inspect "$BACKEND" > /dev/null 2>&1; then
+            echo "Backend image existe: $BACKEND"
+            BACKEND_OK=true
+          else
+            echo "AVISO: Backend image NAO encontrada: $BACKEND"
+          fi
+
+          if docker manifest inspect "$FRONTEND" > /dev/null 2>&1; then
+            echo "Frontend image existe: $FRONTEND"
+            FRONTEND_OK=true
+          else
+            echo "AVISO: Frontend image NAO encontrada: $FRONTEND"
+          fi
+
+          echo "backend_image=$BACKEND" >> $GITHUB_OUTPUT
+          echo "frontend_image=$FRONTEND" >> $GITHUB_OUTPUT
+          if [ "$BACKEND_OK" = "true" ] && [ "$FRONTEND_OK" = "true" ]; then
+            echo "exist=true" >> $GITHUB_OUTPUT
+            echo "Imagens validadas — este SHA foi homologado no HML"
+          else
+            echo "exist=false" >> $GITHUB_OUTPUT
+            if [ "${{ github.event.inputs.force_deploy }}" = "true" ]; then
+              echo "force_deploy=true — prosseguindo mesmo sem imagens HML"
+            else
+              echo "ERRO: Imagens nao encontradas no GHCR."
+              echo "O SHA $SHA nao passou por homologacao (develop -> HML)."
+              echo "Certifique-se de que o branch develop foi merged para main apos validacao HML."
+              exit 1
+            fi
+          fi
+
+  # ── Build de emergencia (somente se force_deploy=true sem imagens HML) ──────
+  build-if-needed:
+    name: Build imagens (emergencia)
+    runs-on: ubuntu-latest
+    needs: validate
+    if: ${{ needs.validate.outputs.images_exist == 'false' && github.event.inputs.force_deploy == 'true' }}
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase owner
+        run: echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+      - name: Build e push backend (emergencia)
+        uses: docker/build-push-action@v5
+        with:
+          context: ./back
+          file: ./back/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ env.OWNER }}/quizzical-backend:sha-${{ needs.validate.outputs.deploy_sha }}
+            ghcr.io/${{ env.OWNER }}/quizzical-backend:prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build e push frontend (emergencia)
+        uses: docker/build-push-action@v5
+        with:
+          context: ./front
+          file: ./front/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ env.OWNER }}/quizzical-frontend:prod-sha-${{ needs.validate.outputs.deploy_sha }}
+            ghcr.io/${{ env.OWNER }}/quizzical-frontend:prod
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+            NEXT_PUBLIC_ENV=production
+            NEXT_PUBLIC_APP_VERSION=${{ needs.validate.outputs.deploy_sha }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── Tag prod no GHCR (promove imagem HML para prod) ────────────────────────
+  tag-prod:
+    name: Promover imagem HML -> prod
+    runs-on: ubuntu-latest
+    needs: [validate, build-if-needed]
+    if: always() && needs.validate.result == 'success'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promover tag :prod
+        run: |
+          SHA="${{ needs.validate.outputs.deploy_sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+
+          # Re-tag SHA como :prod (promove sem rebuild)
+          docker buildx imagetools create \
+            --tag "ghcr.io/${OWNER}/quizzical-backend:prod" \
+            "ghcr.io/${OWNER}/quizzical-backend:sha-${SHA}" || true
+
+          # Frontend: promove a imagem de PRODUCAO (prod-sha-*), nunca a de HML (sha-*)
+          docker buildx imagetools create \
+            --tag "ghcr.io/${OWNER}/quizzical-frontend:prod" \
+            "ghcr.io/${OWNER}/quizzical-frontend:prod-sha-${SHA}" || true
+
+          echo "Imagens promovidas para :prod"
+
+  # ── Deploy producao backend ─────────────────────────────────────────────────
+  deploy-prod-backend:
+    name: Deploy PROD Backend
+    runs-on: ubuntu-latest
+    needs: [validate, tag-prod]
+    if: always() && needs.tag-prod.result == 'success'
+    environment: production
+
+    steps:
+      - name: Login Dokploy
+        run: |
+          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
+            -c /tmp/dokploy_cookies.txt)
+          [ "$HTTP" = "200" ] || { echo "Login falhou HTTP $HTTP"; exit 1; }
+
+      - name: Atualizar env PROD backend
+        run: |
+          echo "DEPLOY_START=$(date -u -d '-30 seconds' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_ENV"
+          SHA="${{ needs.validate.outputs.deploy_sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          BACKEND_IMAGE="ghcr.io/${OWNER}/quizzical-backend:sha-${SHA}"
+
+          # CRITICO: incluir TODOS os vars obrigatorios (compose.update substitui inteiro)
+          ENV_VARS="SECRET_KEY=${{ secrets.SECRET_KEY }}\nDB_NAME=${{ secrets.DB_NAME }}\nDB_USER=${{ secrets.DB_USER }}\nDB_PASSWORD=${{ secrets.DB_PASSWORD }}\nDEEPSEEK_API_KEY=${{ secrets.DEEPSEEK_API_KEY }}\nGOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}\nGOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}\nEMAIL_HOST_PASSWORD=${{ secrets.EMAIL_HOST_PASSWORD }}\nSENTRY_DSN=${{ secrets.SENTRY_DSN }}\nAPP_VERSION=${SHA}\nSENTRY_ENVIRONMENT=production\nSENTRY_RELEASE=${SHA}\nBACKEND_IMAGE=${BACKEND_IMAGE}\nCOOKIE_SECURE=True\nRUN_MIGRATIONS=true\nALLOWED_HOSTS=nexusimulator.com,www.nexusimulator.com,localhost\nCORS_ALLOWED_ORIGINS=https://nexusimulator.com,https://www.nexusimulator.com\nCSRF_TRUSTED_ORIGINS=https://nexusimulator.com,https://www.nexusimulator.com\nFRONTEND_URL=https://nexusimulator.com\nGOOGLE_REDIRECT_URI=https://nexusimulator.com/auth/callback\nEMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend\nEMAIL_HOST=smtp.hostinger.com\nEMAIL_PORT=587\nEMAIL_USE_TLS=True\nEMAIL_HOST_USER=support@nexusimulator.com\nDEFAULT_FROM_EMAIL=NexusIA <support@nexusimulator.com>\nSTRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }}\nSTRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }}\nREVENUECAT_API_KEY=${{ secrets.REVENUECAT_API_KEY }}\nREVENUECAT_WEBHOOK_AUTH=${{ secrets.REVENUECAT_WEBHOOK_AUTH }}"
+
+          UPDATE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.update" \
+            -H "Content-Type: application/json" \
+            -b /tmp/dokploy_cookies.txt \
+            -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_PROD_BACKEND_COMPOSE_ID }}\",\"env\":\"${ENV_VARS}\"}}")
+          [ "$UPDATE" = "200" ] || { echo "Update env falhou HTTP $UPDATE"; exit 1; }
+          echo "Env atualizado"
+
+      - name: Redeploy PROD backend
+        run: |
+          # compose.update pode acionar auto-deploy; retry com backoff caso ja esteja deployando
+          for i in 1 2 3; do
+            DEPLOY=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.deploy" \
+              -H "Content-Type: application/json" \
+              -b /tmp/dokploy_cookies.txt \
+              -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_PROD_BACKEND_COMPOSE_ID }}\"}}")
+            [ "$DEPLOY" = "200" ] && { echo "Backend PROD deploy disparado (SHA: ${{ needs.validate.outputs.deploy_sha }})"; break; }
+            echo "Tentativa $i falhou HTTP $DEPLOY — aguardando 30s..."
+            [ $i -lt 3 ] && sleep 30
+          done
+          [ "$DEPLOY" = "200" ] || { echo "Deploy backend PROD falhou HTTP $DEPLOY apos 3 tentativas"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Aguardar resultado do deploy no Dokploy
+        run: bash scripts/dokploy-wait.sh "${{ secrets.DOKPLOY_URL }}" "${{ secrets.DOKPLOY_PROD_BACKEND_COMPOSE_ID }}" "$DEPLOY_START"
+
+  # ── Deploy producao frontend ────────────────────────────────────────────────
+  deploy-prod-frontend:
+    name: Deploy PROD Frontend
+    runs-on: ubuntu-latest
+    needs: [validate, deploy-prod-backend]
+    if: always() && needs.deploy-prod-backend.result == 'success'
+    environment: production
+
+    steps:
+      - name: Login Dokploy
+        run: |
+          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
+            -c /tmp/dokploy_cookies.txt)
+          [ "$HTTP" = "200" ] || { echo "Login falhou HTTP $HTTP"; exit 1; }
+
+      - name: Atualizar env PROD frontend e redeploy
+        run: |
+          echo "DEPLOY_START=$(date -u -d '-30 seconds' +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_ENV"
+          SHA="${{ needs.validate.outputs.deploy_sha }}"
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          # Imagem de producao pronta (o servidor so baixa; nao faz build)
+          FRONTEND_IMAGE="ghcr.io/${OWNER}/quizzical-frontend:prod-sha-${SHA}"
+
+          # NEXT_PUBLIC_API_URL VAZIO = usa /api relativo (same-origin HTTPS)
+          ENV_VARS="APP_VERSION=${SHA}\nNEXT_PUBLIC_ENV=production\nNEXT_PUBLIC_APP_VERSION=${SHA}\nFRONTEND_IMAGE=${FRONTEND_IMAGE}\nNEXT_BACKEND_URL=http://backend:8000/api\nNEXT_PUBLIC_API_URL=\nNEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}\nNEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}"
+
+          UPDATE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.update" \
+            -H "Content-Type: application/json" \
+            -b /tmp/dokploy_cookies.txt \
+            -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_PROD_FRONTEND_COMPOSE_ID }}\",\"env\":\"${ENV_VARS}\"}}")
+          [ "$UPDATE" = "200" ] || { echo "Update env falhou HTTP $UPDATE"; exit 1; }
+
+          for i in 1 2 3; do
+            DEPLOY=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${{ secrets.DOKPLOY_URL }}/api/trpc/compose.deploy" \
+              -H "Content-Type: application/json" \
+              -b /tmp/dokploy_cookies.txt \
+              -d "{\"json\":{\"composeId\":\"${{ secrets.DOKPLOY_PROD_FRONTEND_COMPOSE_ID }}\"}}")
+            [ "$DEPLOY" = "200" ] && { echo "Frontend PROD deploy disparado"; break; }
+            echo "Tentativa $i falhou HTTP $DEPLOY — aguardando 30s..."
+            [ $i -lt 3 ] && sleep 30
+          done
+          [ "$DEPLOY" = "200" ] || { echo "Deploy frontend PROD falhou HTTP $DEPLOY apos 3 tentativas"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Aguardar resultado do deploy no Dokploy
+        run: bash scripts/dokploy-wait.sh "${{ secrets.DOKPLOY_URL }}" "${{ secrets.DOKPLOY_PROD_FRONTEND_COMPOSE_ID }}" "$DEPLOY_START"
+
+  # ── Smoke Tests PROD ────────────────────────────────────────────────────────
+  smoke-tests-prod:
+    name: Smoke Tests PROD
+    runs-on: ubuntu-latest
+    needs: deploy-prod-frontend
+    if: always() && needs.deploy-prod-frontend.result == 'success'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aguardar estabilizacao (90s)
+        run: sleep 90
+
+      - name: Smoke tests em PROD
+        run: bash scripts/smoke-test.sh https://nexusimulator.com
+
+      - name: Health ready check PROD
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 \
+            "https://nexusimulator.com/api/health/ready/")
+          if [ "$STATUS" != "200" ]; then
+            echo "Health ready retornou $STATUS — deploy pode estar degradado"
+            curl -s "https://nexusimulator.com/api/health/ready/"
+            exit 1
+          fi
+          echo "PROD health ready OK"
+
+  # ── Tag e GitHub Release ────────────────────────────────────────────────────
+  # Depois do deploy validado, cria a tag vX.Y.Z no merge commit do main e o
+  # GitHub Release com as notas. Tambem cria a de um release anterior que tenha
+  # ficado sem tag. Nao roda em force_deploy (fora do fluxo normal de release).
+  release-tag:
+    name: Tag e GitHub Release
+    runs-on: ubuntu-latest
+    needs: smoke-tests-prod
+    # always(): sem ele o job e pulado quando algum job anterior da cadeia foi pulado
+    # (ex.: build-if-needed, que so roda em force_deploy).
+    if: ${{ always() && needs.smoke-tests-prod.result == 'success' && github.ref == 'refs/heads/main' && github.event.inputs.force_deploy != 'true' }}
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout (historico completo e tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Criar tag e release
+        env:
+          # RELEASE_TOKEN (opcional): PAT fine-grained deste repo com Contents e
+          # Workflows = Read and write. Sem ele, o GITHUB_TOKEN nao consegue criar
+          # a tag de um release que altera .github/workflows.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash scripts/tag-release.sh "${{ github.sha }}"
+
+  # ── Notificacao de resultado ────────────────────────────────────────────────
+  notify:
+    name: Resultado Deploy PROD
+    runs-on: ubuntu-latest
+    needs: [validate, smoke-tests-prod]
+    if: always()
+
+    steps:
+      - name: Resultado final
+        run: |
+          SHA="${{ needs.validate.outputs.deploy_sha }}"
+          if [ "${{ needs.smoke-tests-prod.result }}" = "success" ]; then
+            echo "PRODUCAO ATUALIZADA COM SUCESSO"
+            echo "SHA: ${SHA}"
+            echo "URL: https://nexusimulator.com"
+          else
+            echo "FALHA NO DEPLOY DE PRODUCAO"
+            echo "SHA: ${SHA}"
+            echo "Acao necessaria: verificar logs e considerar rollback manual via Dokploy"
+            exit 1
+          fi

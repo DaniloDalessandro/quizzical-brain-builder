@@ -1,0 +1,28 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# HOMOLOGACAO — Stack frontend NexusIA
+# Depende do HML backend compose (quizzical_hml_net externa)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  frontend:
+    # Build Once Deploy Many (README): imagem gerada pelo CI (deploy-hml.yml) com
+    # NEXT_PUBLIC_ENV=homologation. Requer o registry ghcr.io cadastrado no Dokploy.
+    image: ${FRONTEND_IMAGE:-ghcr.io/danilodalessandro/quizzical-frontend:hml}
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      NEXT_BACKEND_URL:              ${NEXT_BACKEND_URL:-http://backend:8000/api}
+      NEXT_PUBLIC_API_URL:           ""
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID:  ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-515184274040-khvi9pset4qqrq5bo6duhh17j4mtpp4k.apps.googleusercontent.com}
+      NEXT_PUBLIC_SENTRY_DSN:        ${NEXT_PUBLIC_SENTRY_DSN:-}
+      NEXT_PUBLIC_ENV:               homologation
+      NEXT_PUBLIC_APP_VERSION:       ${APP_VERSION:-0.0.0}
+    networks:
+      quizzical_hml_net:
+        aliases: [nexus-hml-frontend]
+
+networks:
+  quizzical_hml_net:
+    external: true
+    name: quizzical_hml_net

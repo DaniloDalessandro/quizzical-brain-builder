@@ -1,0 +1,7 @@
+# Playwright
+test-results/
+playwright-report/
+e2e/screenshots/
+
+# Build artifacts
+tsconfig.tsbuildinfo

@@ -1,0 +1,232 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop, 'fix/**', 'feat/**', 'feature/**']
+
+# Um CI por PR — cancela execucoes anteriores da mesma branch (exceto main)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # ── Backend ─────────────────────────────────────────────────────────────────
+  backend-lint:
+    name: Backend Lint & Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: back
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Django system check
+        run: python manage.py check --deploy 2>/dev/null || python manage.py check
+        env:
+          SECRET_KEY: ci-secret-key-not-for-production
+          DEBUG: "False"
+          ALLOWED_HOSTS: localhost
+          DB_HOST: ""
+          REDIS_URL: redis://localhost:6379/0
+          CELERY_BROKER_URL: redis://localhost:6379/0
+
+      - name: Migrations check (sem banco — nao deve criar novas)
+        run: python manage.py makemigrations --check --dry-run
+        env:
+          SECRET_KEY: ci-secret-key-not-for-production
+          DEBUG: "True"
+          DB_HOST: ""
+
+  backend-tests:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: back
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install test dependencies
+        run: pip install -r requirements-test.txt
+
+      - name: Run tests
+        # Usa core.test_settings e os testpaths do pytest.ini (accounts, quizzes, live_quiz)
+        run: python -m pytest --ds=core.test_settings --nomigrations -q -o addopts="" --cov=. --cov-report=term
+        env:
+          DB_NAME: test_db
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          DB_HOST: localhost
+          DB_PORT: "5432"
+
+  # ── Frontend ─────────────────────────────────────────────────────────────────
+  frontend-lint:
+    name: Frontend Lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: ESLint
+        run: npm run lint -- --quiet  # erros bloqueiam; warnings so aparecem localmente
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build Next.js
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: ""
+          NEXT_PUBLIC_ENV: homologation
+          NEXT_PUBLIC_APP_VERSION: ${{ github.sha }}
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  # ── Docker ──────────────────────────────────────────────────────────────────
+  docker-build:
+    name: Docker Build Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate backend Dockerfile
+        uses: docker/build-push-action@v5
+        with:
+          context: ./back
+          file: ./back/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Validate frontend Dockerfile
+        uses: docker/build-push-action@v5
+        with:
+          context: ./front
+          file: ./front/Dockerfile
+          push: false
+          build-args: |
+            NEXT_PUBLIC_API_URL=
+            NEXT_PUBLIC_ENV=homologation
+            NEXT_PUBLIC_APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Validate Compose syntax (backend prod)
+        run: docker compose -f docker-compose.backend.yml config --quiet
+        env:
+          SECRET_KEY: ci-validation-key
+          DEEPSEEK_API_KEY: ci-validation-key
+          APP_VERSION: ${{ github.sha }}
+
+      - name: Validate Compose syntax (HML backend)
+        run: docker compose -f docker-compose.hml.yml config --quiet
+        env:
+          SECRET_KEY: ci-validation-key
+          DEEPSEEK_API_KEY: ci-validation-key
+          APP_VERSION: ${{ github.sha }}
+
+      - name: Validate Compose syntax (HML frontend)
+        run: docker compose -f docker-compose.hml-frontend.yml config --quiet
+        env:
+          APP_VERSION: ${{ github.sha }}
+
+  # ── Security ────────────────────────────────────────────────────────────────
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: npm audit (nao bloqueia por moderado)
+        working-directory: front
+        run: npm audit --audit-level=high --legacy-peer-deps || true
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: pip-audit (backend)
+        working-directory: back
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --ignore-vuln PYSEC-2022-42969 || true

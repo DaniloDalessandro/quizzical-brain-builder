@@ -1,0 +1,31 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# PRODUCAO — Stack frontend NexusIA
+# Depende do backend compose (nexusia_net externa)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  frontend:
+    # Build Once Deploy Many (README): imagem de PRODUCAO gerada pelo CI
+    # (deploy-hml.yml, job build-frontend-prod) com NEXT_PUBLIC_ENV=production.
+    # O servidor so baixa a imagem; o build no servidor era cancelado pelo Dokploy.
+    # Requer o registry ghcr.io cadastrado no Dokploy (o mesmo usado pela HML).
+    image: ${FRONTEND_IMAGE:-ghcr.io/danilodalessandro/quizzical-frontend:prod}
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      # SSR: acessa backend via DNS interno Docker (nao exposto ao browser)
+      NEXT_BACKEND_URL:              ${NEXT_BACKEND_URL:-http://backend:8000/api}
+      NEXT_PUBLIC_API_URL:           ""
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID:  ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-515184274040-khvi9pset4qqrq5bo6duhh17j4mtpp4k.apps.googleusercontent.com}
+      NEXT_PUBLIC_SENTRY_DSN:        ${NEXT_PUBLIC_SENTRY_DSN:-}
+      NEXT_PUBLIC_ENV:               production
+      NEXT_PUBLIC_APP_VERSION:       ${APP_VERSION:-0.0.0}
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
+    networks:
+      - nexusia_net
+
+networks:
+  nexusia_net:
+    external: true
+    name: nexusia_net
