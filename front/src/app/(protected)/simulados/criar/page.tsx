@@ -505,6 +505,8 @@ export default function QuizCreate() {
     if (s === 2) {
       if (!natureId) errs.nature = 'Selecione o tipo do simulado.';
       if (!bancaId)  errs.banca  = 'Selecione a banca.';
+      if (!cargo.trim()) errs.cargo = 'Informe o cargo.';
+      if (!orgao.trim()) errs.orgao = 'Informe o órgão.';
     }
     if (s === 3) {
       if (selectedDiscs.length === 0) {
@@ -662,7 +664,6 @@ export default function QuizCreate() {
   const natureName = natures.find(n => n.id === natureId)?.name ?? '';
   const bancaObj   = bancas.find(b => b.id === bancaId);
   const bancaLabel = bancaObj ? (bancaObj.sigla ? `${bancaObj.sigla} - ${bancaObj.name}` : bancaObj.name) : '';
-  const showCargo  = /concurso|processo\s*seletivo/i.test(natureName);
 
   /* ── Unused var suppression ── */
   void user;
@@ -1091,37 +1092,39 @@ export default function QuizCreate() {
                     )}
                   </div>
 
-                  {showCargo && (
+                  {(
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label htmlFor="cargo" className="text-sm font-medium">
-                          Cargo <span className="text-muted-foreground font-normal text-xs">(opcional)</span>
+                          Cargo <span className="text-destructive">*</span>
                         </Label>
                         <Input
                           id="cargo"
                           placeholder="Ex: Analista Judiciário"
                           value={cargo}
                           maxLength={255}
-                          onChange={e => setCargo(e.target.value)}
-                          className="h-10"
+                          onChange={e => { setCargo(e.target.value); setErrors(er => ({ ...er, cargo: '' })); }}
+                          className={cn('h-10', errors.cargo && 'border-destructive focus-visible:ring-destructive')}
                         />
-                        <div className="flex justify-end">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-xs text-destructive">{errors.cargo}</span>
                           <span className="text-xs text-muted-foreground tabular-nums">{cargo.length}/255</span>
                         </div>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="orgao" className="text-sm font-medium">
-                          Órgão <span className="text-muted-foreground font-normal text-xs">(opcional)</span>
+                          Órgão <span className="text-destructive">*</span>
                         </Label>
                         <Input
                           id="orgao"
                           placeholder="Ex: TRT 1ª Região"
                           value={orgao}
                           maxLength={255}
-                          onChange={e => setOrgao(e.target.value)}
-                          className="h-10"
+                          onChange={e => { setOrgao(e.target.value); setErrors(er => ({ ...er, orgao: '' })); }}
+                          className={cn('h-10', errors.orgao && 'border-destructive focus-visible:ring-destructive')}
                         />
-                        <div className="flex justify-end">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-xs text-destructive">{errors.orgao}</span>
                           <span className="text-xs text-muted-foreground tabular-nums">{orgao.length}/255</span>
                         </div>
                       </div>
@@ -1672,7 +1675,7 @@ export default function QuizCreate() {
                         )}
                       </div>
 
-                      {showCargo && (cargo.trim() || orgao.trim()) && (
+                      {(cargo.trim() || orgao.trim()) && (
                         <div className="flex flex-wrap gap-2">
                           {cargo.trim() && (
                             <div className="flex items-start gap-1.5 bg-background rounded-lg border border-border/60 px-2.5 py-1.5 flex-1 min-w-0">
@@ -1981,7 +1984,7 @@ export default function QuizCreate() {
                     {localities.length > 0 ? (
                       <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-3">
                         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                          Vagas por cota{showCargo && cargo.trim() ? `: ${cargo.trim()}` : ''}
+                          Vagas por cota{cargo.trim() ? `: ${cargo.trim()}` : ''}
                         </p>
 
                         {/* Botões de cota (AC e CR) */}
@@ -2046,7 +2049,7 @@ export default function QuizCreate() {
                           <SummaryRow label="Perguntas"    value={String(totalQuestions)} mono />
                           <SummaryRow label="Disciplinas"  value={String(selectedDiscs.length)} mono />
                           <SummaryRow label="Tentativas"   value={isInfiniteAttempts ? 'Ilimitado' : allowedAttempts} mono />
-                          {showCargo && cargo.trim() && <SummaryRow label="Cargo" value={cargo.trim()} />}
+                          {cargo.trim() && <SummaryRow label="Cargo" value={cargo.trim()} />}
                           <SummaryRow label="Visibilidade" value={visibility === 'private' ? 'Privado' : 'Público'} />
                         </div>
                       </div>

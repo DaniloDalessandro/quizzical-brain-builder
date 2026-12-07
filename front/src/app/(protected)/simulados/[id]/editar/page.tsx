@@ -199,6 +199,10 @@ export default function QuizEdit({ params }: { params: { id: string } }) {
       toast.error('O título é obrigatório.');
       return;
     }
+    if (!cargo.trim() || !orgao.trim()) {
+      toast.error('Informe o cargo e o órgão do simulado.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -212,8 +216,8 @@ export default function QuizEdit({ params }: { params: { id: string } }) {
         allowed_attempts:   isInfiniteAttempts ? null : (parseInt(allowedAttempts, 10) || null),
         scoring_mode:       scoringMode,
         max_participants:   maxParticipants ? (parseInt(maxParticipants, 10) || null) : null,
-        cargo:              cargo.trim() || null,
-        orgao:              orgao.trim() || null,
+        cargo:              cargo.trim(),
+        orgao:              orgao.trim(),
         edital:             edital.trim() || null,
         tiebreak_criteria:  tiebreakCriteria,
         start_date:         startDate || null,
@@ -522,7 +526,7 @@ export default function QuizEdit({ params }: { params: { id: string } }) {
           <Section title="Cargo e Edital">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="cargo">Cargo</Label>
+                <Label htmlFor="cargo">Cargo <span className="text-destructive">*</span></Label>
                 <Input
                   id="cargo"
                   placeholder="Ex: Analista Judiciário"
@@ -532,7 +536,7 @@ export default function QuizEdit({ params }: { params: { id: string } }) {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="orgao">Órgão</Label>
+                <Label htmlFor="orgao">Órgão <span className="text-destructive">*</span></Label>
                 <Input
                   id="orgao"
                   placeholder="Ex: TRF 1ª Região"
