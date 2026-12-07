@@ -85,8 +85,22 @@ class TestQuizListCreate:
             "visibility": "public",
             "nature": str(nature.pk),
             "is_indeterminate": True,
+            "cargo": "Analista Judiciário",
+            "orgao": "TRT 1ª Região",
             "disciplines": [{"discipline_id": str(disc.pk), "question_count": 1}],
         }
+
+    def test_criar_sem_cargo_e_orgao_da_400(self, creator_client):
+        c, _ = creator_client
+        nature = QuizNatureFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc)
+        dados = self._quiz_data(nature, disc)
+        dados.pop("cargo")
+        dados["orgao"] = "  "
+        res = c.post(self.url, dados, format="json")
+        assert res.status_code == 400
+        assert res.data["cargo"] == ["Informe o cargo."] and res.data["orgao"] == ["Informe o órgão."]
 
     def test_creator_can_create_quiz(self, creator_client):
         c, user = creator_client
@@ -385,14 +399,15 @@ class TestDonoGereProprioSimulado:
 
 
 @pytest.mark.django_db
-def test_editar_simulado_sem_cargo_e_orgao(creator_client):
-    """A tela de edição envia cargo/orgao null quando vazios (dava 400)."""
+def test_editar_simulado_exige_cargo_e_orgao(creator_client):
+    """Todo simulado tem cargo e órgão: o PATCH não aceita esvaziar."""
     c, user = creator_client
-    quiz = QuizFactory(creator=user, cargo='', orgao='')
-    res = c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo título", "cargo": None, "orgao": None}, format="json")
-    assert res.status_code == 200, res.content
-    quiz.refresh_from_db()
-    assert quiz.title == "Novo título" and quiz.cargo == '' and quiz.orgao == ''
+    quiz = QuizFactory(creator=user, cargo='Analista', orgao='TRT 1')
+    res = c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo", "cargo": "", "orgao": None}, format="json")
+    assert res.status_code == 400
+    assert res.data["cargo"] == ["Informe o cargo."] and res.data["orgao"] == ["Informe o órgão."]
+    # Edição parcial sem mexer em cargo/órgão continua valendo.
+    assert c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo"}, format="json").status_code == 200
 
 
 @pytest.mark.django_db
