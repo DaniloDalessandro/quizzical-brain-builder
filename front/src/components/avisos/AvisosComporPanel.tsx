@@ -176,7 +176,7 @@ export function AvisosComporPanel({ onCreated }: { onCreated?: () => void }) {
         const err = await res.json();
         throw new Error(err.detail ?? JSON.stringify(err));
       }
-      toast.success('Aviso publicado com sucesso!');
+      toast.success(form.is_active ? 'Aviso publicado com sucesso!' : 'Aviso salvo como inativo.');
       setForm(emptyForm());
       onCreated?.();
     } catch (err: unknown) {
