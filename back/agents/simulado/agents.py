@@ -1237,6 +1237,31 @@ def questao_relevante(texto_questao: str, disc_name: str, topics: list[str], min
     return len(comuns) >= (1 if len(alvo) <= 3 else minimo)
 
 
+def tema_repetido(a: set, b: set, limite: float = 0.6) -> bool:
+    """Quase a mesma questão: a maior parte dos radicais é igual (Jaccard)."""
+    if not a or not b:
+        return False
+    return len(a & b) / len(a | b) >= limite
+
+
+_NORMA_RE = re.compile(
+    r'\b(?:lei(?: complementar)?|decreto(?:-lei)?|nbc\s*t\w*|nbc\s*tsp|cpc|instrucao normativa)'
+    r'\s*(?:n[oº°]?\s*)?(\d[\d.]*(?:\s*\d+)?)'
+)
+
+
+def normas_citadas(texto: str) -> set[str]:
+    """Normas citadas no enunciado ('lei 4320', 'nbc t 11'), para limitar repetição."""
+    n = _norm_nome(texto)
+    out = set()
+    for m in _NORMA_RE.finditer(n):
+        tipo = re.sub(r'\s+', ' ', n[m.start():m.start(1)]).strip()
+        tipo = re.sub(r'\s+n[oº°]?$', '', tipo)
+        numero = re.sub(r'\D', '', m.group(1))
+        out.add(f'{tipo} {numero}')
+    return out
+
+
 def _nome_disciplina(q) -> str:
     disc = getattr(q, 'discipline', None)
     return (getattr(disc, 'name', '') or '') if disc is not None else ''
@@ -1299,6 +1324,8 @@ class BankSearchAgent:
 
     # Quantas candidatas buscar por vaga (o filtro de relevância descarta parte)
     _POOL = 6
+    # Questões do banco que citam a mesma norma (ex.: Lei 4.320) por disciplina
+    _MAX_POR_NORMA = 2
 
     def __init__(self, knowledge_base=None) -> None:
         self._kb = knowledge_base
@@ -1312,9 +1339,12 @@ class BankSearchAgent:
             needed = max(1, disc.get('question_count') or 5)
             topics = disc.get('topics') or []
 
-            if disciplina_local(name, lugares) or (disciplina_generica(name) and not topics):
+            # Genérica ("Conhecimentos Específicos"): o nome é igual para todos os
+            # cargos e o banco trazia contabilidade para Agente Administrativo
+            # (reteste 2, 07/12/2026). Essas questões são sempre geradas.
+            if disciplina_local(name, lugares) or disciplina_generica(name):
                 log.info('bank_search_pulado', job_id=ctx.job_id, discipline=name,
-                         motivo='local' if disciplina_local(name, lugares) else 'generica_sem_topicos')
+                         motivo='local' if disciplina_local(name, lugares) else 'generica')
                 ctx.bank_found[name] = []
                 continue
 
@@ -1361,6 +1391,9 @@ class BankSearchAgent:
         found_ids: set  = set(used_ids)
         pool = needed * self._POOL
 
+        radicais_aceitos: list[set] = []
+        contagem_normas: dict[str, int] = {}
+
         def adicionar(candidatas) -> None:
             for q in candidatas:
                 if len(results) >= needed:
@@ -1368,8 +1401,20 @@ class BankSearchAgent:
                 if q.id in found_ids:
                     continue
                 found_ids.add(q.id)
-                if self.aceita(q, disc_name, topics, lugares):
-                    results.append(q)
+                if not self.aceita(q, disc_name, topics, lugares):
+                    continue
+                # Tema repetido (Lei 4.320 em 4 questões): fica de fora, o gerador cobre
+                texto = getattr(q, 'text', '') or ''
+                r = _radicais(texto)
+                if any(tema_repetido(r, outro) for outro in radicais_aceitos):
+                    continue
+                normas = normas_citadas(texto)
+                if any(contagem_normas.get(nm, 0) >= self._MAX_POR_NORMA for nm in normas):
+                    continue
+                for nm in normas:
+                    contagem_normas[nm] = contagem_normas.get(nm, 0) + 1
+                radicais_aceitos.append(r)
+                results.append(q)
 
         def _qs(filtro):
             return (
