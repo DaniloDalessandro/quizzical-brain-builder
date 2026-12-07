@@ -23,8 +23,8 @@ from quizzes.views import calcular_pontuacao
 from .factories import DisciplineFactory, QuestionFactory, QuizFactory
 
 
-def _ctx(**analysis) -> AgentContext:
-    ctx = AgentContext(job_id='t', job_db_id=None, user_id=None, edital_text='',
+def _ctx(edital_text: str = 'A prova objetiva terá duração de 4 (quatro) horas.', **analysis) -> AgentContext:
+    ctx = AgentContext(job_id='t', job_db_id=None, user_id=None, edital_text=edital_text,
                        cargo_hint='Assistente Administrativo', memory=None)
     ctx.analysis = analysis
     return ctx

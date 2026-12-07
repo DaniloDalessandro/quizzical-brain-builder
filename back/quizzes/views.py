@@ -328,7 +328,7 @@ class QuizExportView(APIView):
 
         quiz_questions = (
             quiz.quiz_questions
-            .select_related('question', 'question__banca', 'question__discipline')
+            .select_related('question', 'question__banca', 'question__discipline', 'discipline')
             .prefetch_related('question__options')
             .order_by('order_index')
         )
@@ -353,7 +353,7 @@ class QuizExportView(APIView):
                 'image':        image_url,
                 'type':         q.type,
                 'order_index':  qq.order_index,
-                'discipline_name': q.discipline.name if q.discipline else None,
+                'discipline_name': qq.discipline_name,
                 'banca_name':   q.banca.name  if q.banca  else None,
                 'banca_sigla':  q.banca.sigla if q.banca  else None,
                 'explanation':  getattr(q, 'explanation', None) or getattr(q, 'comment', None),
@@ -1365,7 +1365,7 @@ class ParticipationGabaritoView(APIView):
 
         quiz_questions = (
             participation.quiz.quiz_questions
-            .select_related('question', 'question__discipline')
+            .select_related('question', 'question__discipline', 'discipline')
             .prefetch_related('question__options')
             .order_by('order_index')
         )
@@ -1385,7 +1385,7 @@ class ParticipationGabaritoView(APIView):
                 'question_text':        q.text,
                 'question_image':       q.image.url if q.image else None,
                 'question_order':       qq.order_index + 1,
-                'discipline_name':      q.discipline.name if q.discipline_id else None,
+                'discipline_name':      qq.discipline_name,
                 'selected_option_id':   str(ua.selected_option_id)  if ua and ua.selected_option_id else None,
                 'selected_option_text': ua.selected_option.text      if ua and ua.selected_option   else None,
                 'correct_option_id':    str(correct_opt.id)          if correct_opt                 else None,
