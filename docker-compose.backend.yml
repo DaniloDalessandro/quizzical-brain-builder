@@ -216,6 +216,9 @@ services:
       - media_data:/app/media:ro
     labels:
       - app.config-version=ws-2026-08-22
+      # Muda a cada deploy: força recriar o nginx e reler o nginx.conf montado
+      # (na v1.11.0 o container antigo seguiu com a config velha de /media/).
+      - app.version=${APP_VERSION:-0.0.0}
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
       # HTTPS
