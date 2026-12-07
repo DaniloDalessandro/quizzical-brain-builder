@@ -8,7 +8,7 @@ usado como instrução de estilo para o QuestionGeneratorAgent.
 BANCA_STYLES: dict[str, str] = {
     'CESPE': (
         'Assertivas diretas e curtas. Rigor técnico e terminologia precisa. '
-        'Foco em literalidade da lei/norma. 5 alternativas objetivas. '
+        'Foco em literalidade da lei/norma. Alternativas objetivas. '
         'Frequente uso de "é correto afirmar que" e "NÃO é correto".'
     ),
     'CEBRASPE': (
@@ -23,12 +23,12 @@ BANCA_STYLES: dict[str, str] = {
     'FGV': (
         'Textos motivadores elaborados com questões interpretativas. '
         'Raciocínio analítico e correlação de informações. '
-        'Questões de múltipla escolha com 5 alternativas plausíveis.'
+        'Questões de múltipla escolha com alternativas plausíveis.'
     ),
     'CESGRANRIO': (
         'Teoria aplicada à prática profissional. '
         'Questões técnicas e bem estruturadas. '
-        'Contexto real do mercado ou setor público. 5 alternativas.'
+        'Contexto real do mercado ou setor público. '
     ),
     'VUNESP': (
         'Questões práticas e objetivas. Linguagem acessível sem ambiguidade. '
@@ -36,11 +36,11 @@ BANCA_STYLES: dict[str, str] = {
     ),
     'IBFC': (
         'Conteúdo programático seguido rigorosamente. '
-        'Questões diretas e objetivas com 5 alternativas.'
+        'Questões diretas e objetivas com '
     ),
     'AOCP': (
         'Questões diretas e objetivas. '
-        'Conteúdo técnico-específico do cargo. 5 alternativas.'
+        'Conteúdo técnico-específico do cargo. '
     ),
     'FEPESE': (
         'Questões claras e objetivas. '
@@ -52,7 +52,7 @@ BANCA_STYLES: dict[str, str] = {
     ),
     'IDECAN': (
         'Questões objetivas e diretas. '
-        'Conteúdo programático seguido com rigor. 5 alternativas.'
+        'Conteúdo programático seguido com rigor. '
     ),
     'FUNDEP': (
         'Questões claras com enunciados objetivos. '
@@ -61,7 +61,7 @@ BANCA_STYLES: dict[str, str] = {
 }
 
 DEFAULT_BANCA_STYLE = (
-    'Questões de múltipla escolha com exatamente 5 alternativas (A, B, C, D, E). '
+    'Questões de múltipla escolha com o número de alternativas definido no edital. '
     'Enunciado claro e objetivo. Uma única alternativa correta. '
     'Distratores plausíveis e tecnicamente fundamentados. '
     'Linguagem formal e precisa.'

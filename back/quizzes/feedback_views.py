@@ -138,7 +138,7 @@ def _build_performance_summary(quiz_dict, participations):
         time_str = f' | Tempo: {ts // 60}m {ts % 60}s' if ts else ''
         lines.append(
             f'\nTentativa #{p["attempt_number"]}: '
-            f'Nota {p["score"]}/{p["total_points"]} ({p["percentage"]}%) | '
+            f'Nota {p["score"]:g}/{p["total_points"]:g} ({p["percentage"]}%) | '
             f'Acertos: {p["correct_count"]} | Erros: {p["wrong_count"]} | '
             f'Em branco: {p["unanswered_count"]}{time_str}'
         )

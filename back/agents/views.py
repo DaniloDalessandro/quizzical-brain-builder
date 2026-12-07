@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import perm_required
+from agents.core.context import TEMPO_DO_EDITAL
 
 
 class _SSERenderer(BaseRenderer):
@@ -211,10 +212,17 @@ class AiSimuladoGerarView(APIView):
         except (TypeError, ValueError):
             allowed_attempts = 1
 
-        try:
-            time_limit_minutes = int(request.data.get('time_limit_minutes') or 0) or None
-        except (TypeError, ValueError):
-            time_limit_minutes = None
+        # 'edital' = usar a duração da prova lida do edital (o montador resolve).
+        _tempo_raw = request.data.get('time_limit_minutes')
+        if str(_tempo_raw).strip().lower() == 'edital':
+            time_limit_minutes = TEMPO_DO_EDITAL
+        else:
+            try:
+                time_limit_minutes = int(_tempo_raw or 0) or None
+            except (TypeError, ValueError):
+                time_limit_minutes = None
+            if time_limit_minutes is not None and time_limit_minutes < 0:
+                time_limit_minutes = None
 
         scoring_mode = request.data.get('scoring_mode', 'standard')
         if scoring_mode not in ('standard', 'negative'):

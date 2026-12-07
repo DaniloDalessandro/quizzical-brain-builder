@@ -30,7 +30,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Iterator
 
-from agents.core.context import AgentContext
+from agents.core.context import TEMPO_DO_EDITAL, AgentContext
 from agents.core.logging import get_logger
 from agents.simulado.banca_styles import DEFAULT_BANCA_STYLE, get_style
 from agents.simulado.schemas import (
@@ -47,7 +47,13 @@ from agents.simulado.schemas import (
 
 log = get_logger(__name__)
 
-_BATCH_SIZE  = 20
+# Cada questão gerada ocupa ~430 tokens de saída; com 20 por chamada a resposta
+# estourava o limite de 8192 tokens e o JSON vinha cortado (disciplina inteira perdida).
+_BATCH_SIZE  = 8
+_MIN_BATCH   = 2
+# Folga gerada a mais por disciplina: a revisão pedagógica reprova algumas questões
+# e o excesso é cortado depois (PedagogicalReviewerAgent), fechando o total do edital.
+_SURPLUS_PCT = 0.35
 _MAX_WORKERS = 3
 _MODEL_ID    = 'deepseek-chat'
 
@@ -110,6 +116,97 @@ def _build_edital_context(text: str, max_chars: int = _MAX_EDITAL_CHARS) -> str:
 
     combined = base + ''.join(extra_parts)
     return combined[:max_chars]
+
+
+# Cabeçalhos do conteúdo programático (normalmente em anexo, no fim do edital)
+_CONTEUDO_MARKERS = [
+    'CONTEÚDO PROGRAMÁTICO', 'CONTEÚDOS PROGRAMÁTICOS', 'CONTEUDO PROGRAMATICO',
+    'CONHECIMENTOS GERAIS', 'OBJETOS DE AVALIAÇÃO', 'OBJETO DE AVALIAÇÃO',
+    # regras da prova objetiva (nº de alternativas, pontuação mínima)
+    'alternativas (A', 'DA PROVA OBJETIVA',
+]
+
+_CARGO_BASE_CHARS     = 60_000   # início do edital: órgão, banca, quadro de provas
+_CARGO_WINDOW_CHARS   = 7_000    # trecho lido a partir de cada menção ao cargo
+_CONTEUDO_WINDOW_CHARS = 5_000   # trecho lido a partir de cada cabeçalho de conteúdo
+
+
+def _flex_pattern(term: str) -> re.Pattern | None:
+    """
+    Regex tolerante para achar um termo no texto extraído do PDF.
+
+    O pdfplumber costuma colar palavras ("ASSISTENTEADMINISTRATIVO",
+    "Médico-Esp.") - por isso espaços e pontuação entre as palavras são opcionais.
+    """
+    words = re.findall(r'\w+', term or '')
+    if not words:
+        return None
+    return re.compile(r'[\W_]*'.join(re.escape(w) for w in words), re.IGNORECASE)
+
+
+def _build_cargo_context(text: str, cargo: str, max_chars: int = 120_000) -> str:
+    """
+    Contexto do edital focado no cargo escolhido.
+
+    Editais grandes trazem o conteúdo programático em anexo, muito depois do
+    limite lido pelo LLM (ex.: São Miguel do Araguaia/GO, 384 mil caracteres,
+    conteúdo do cargo no Anexo IV por volta do caractere 264 mil). Aqui juntamos:
+      1. o início do edital (órgão, banca e quadro de provas com nº de questões);
+      2. os trechos a partir de cada menção ao cargo fora desse início
+         (onde fica o conteúdo programático específico);
+      3. os trechos dos cabeçalhos de conteúdo programático / conhecimentos gerais
+         (disciplinas comuns a todos os cargos do mesmo nível).
+    """
+    if len(text) <= max_chars:
+        return text
+    pattern = _flex_pattern(cargo)
+    if pattern is None:
+        return _build_edital_context(text, max_chars=max_chars)
+
+    # Metade do orçamento no máximo para o início; o resto para os trechos do cargo
+    base_end = min(_CARGO_BASE_CHARS, max_chars // 2)
+    windows: list[tuple[int, int, str]] = []
+
+    def add(start: int, size: int, label: str) -> None:
+        start = max(base_end, start - 200)
+        end   = min(len(text), start + size)
+        if end > start:
+            windows.append((start, end, label))
+
+    for m in pattern.finditer(text, base_end):
+        add(m.start(), _CARGO_WINDOW_CHARS, f'CARGO: {cargo}')
+    for marker in _CONTEUDO_MARKERS:
+        mp = _flex_pattern(marker)
+        for m in mp.finditer(text, base_end):
+            add(m.start(), _CONTEUDO_WINDOW_CHARS, marker)
+
+    # Une janelas sobrepostas, priorizando as do cargo quando o espaço acabar
+    windows.sort()
+    merged: list[list] = []
+    for start, end, label in windows:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+            if label.startswith('CARGO') and not merged[-1][2].startswith('CARGO'):
+                merged[-1][2] = label
+        else:
+            merged.append([start, end, label])
+
+    budget = max_chars - base_end
+    cargo_parts   = [w for w in merged if w[2].startswith('CARGO')]
+    outras_partes = [w for w in merged if not w[2].startswith('CARGO')]
+    chosen: list[list] = []
+    for w in cargo_parts + outras_partes:
+        size = w[1] - w[0]
+        if size <= budget:
+            chosen.append(w)
+            budget -= size
+    chosen.sort()
+
+    extra = ''.join(
+        f'\n\n[...TRECHO ({label}, posição {start})...]\n{text[start:end]}'
+        for start, end, label in chosen
+    )
+    return (text[:base_end] + extra)[:max_chars]
 
 # ── Agno Agent factory ────────────────────────────────────────────────────────
 
@@ -226,7 +323,10 @@ CAMPOS DO JSON:
   Limite a no máximo 10 cargos (priorize os com mais vagas ou mais representativos).
   Ex: {"Enfermeiro": [{"name": "Enfermagem", "question_count": 20, "topics": [...]}]}
   Omita cargos com conteúdo idêntico ao da lista 'disciplines' principal.
-- question_count: número oficial de questões; estime proporcionalmente se não explícito.
+- question_count: número oficial de questões da disciplina, copiado do quadro de provas do edital.
+  NUNCA estime nem distribua proporcionalmente: se o edital não informar, use 0.
+- total_questoes: total de questões da prova objetiva do cargo, copiado do quadro de provas (0 se não informado).
+  Só disciplinas da prova OBJETIVA entram em "disciplines" (redação/discursiva/títulos ficam de fora).
 - topics: conteúdo programático real (mínimo 3, máximo 12 por disciplina).
 
 FORMATO: responda SOMENTE com JSON válido. Nenhum texto antes ou depois.
@@ -234,35 +334,84 @@ FORMATO: responda SOMENTE com JSON válido. Nenhum texto antes ou depois.
 
 _READER_PROMPT = "Analise o edital abaixo e extraia a estrutura completa da prova.\n\nEDITAL:\n{text}"
 
+_READER_CARGO_PROMPT = """\
+Analise o edital abaixo e extraia a estrutura da prova.
+
+O candidato escolheu o cargo: "{cargo}".
+- Em "cargo", use o nome exato desse cargo no edital.
+- Em "disciplines", liste SOMENTE as disciplinas da prova objetiva DESSE cargo, com o número
+  de questões do quadro de provas em que esse cargo aparece (os quadros agrupam cargos do mesmo nível).
+- Em "total_questoes", o total de questões da prova objetiva desse cargo no mesmo quadro.
+  A soma das disciplinas tem que bater com esse total. Não estime números que não estejam no edital (use 0).
+- Em cada disciplina, "peso" = pontos de cada questão dessa disciplina no quadro do cargo (coluna Peso).
+- Preencha também as regras da prova objetiva: "num_alternativas" (ex.: "4 alternativas (A, B, C e D)" → 4),
+  "duracao_minutos" do período do cargo (ex.: 4h → 240) e "pontuacao_minima" em pontos para não ser eliminado.
+- Os tópicos de cada disciplina vêm do conteúdo programático (normalmente em anexo):
+  disciplinas comuns pelo bloco do nível de escolaridade do cargo; conhecimentos específicos
+  pelo bloco com o nome do cargo. Não invente tópicos que não estejam no texto.
+- "disciplines_por_cargo" pode ficar vazio.
+
+O texto abaixo traz o início do edital e os trechos relevantes do restante (marcados com [...TRECHO...]).
+
+EDITAL:
+{text}"""
+
+_READER_ATTEMPTS = 2
+
 
 class EditalReaderAgent:
     """Agente 1 - Lê o edital e extrai estrutura + todos os cargos usando Agno Agent."""
     name = 'EditalReaderAgent'
 
     def run(self, ctx: AgentContext) -> AgentContext:
-        prompt = _READER_PROMPT.format(text=ctx.edital_text[:65_000])
-        agent  = _make_agent(_READER_INSTRUCTIONS, EditalAnalysis, max_tokens=8192)
+        prompt = self.build_prompt(ctx.edital_text, ctx.cargo_hint)
 
-        try:
-            result: EditalAnalysis = _run_agent(agent, prompt, EditalAnalysis)
-            data = result.model_dump()
-        except Exception as exc:
-            log.warning('edital_reader_fallback', error=str(exc), job_id=ctx.job_id)
-            # Fallback: sem schema forçado, parseia JSON manualmente
-            _json_suffix = '\n\nRetorne SOMENTE o objeto JSON. Sem markdown, sem texto antes ou depois.'
-            agent_plain = _make_agent(_READER_INSTRUCTIONS + _json_suffix, max_tokens=8192)
-            raw  = _run_agent(agent_plain, prompt)
-            from agents.tools.llm import parse_json
-            data = parse_json(raw)
+        data: dict = {}
+        for attempt in range(1, _READER_ATTEMPTS + 1):
+            data = self._read(prompt, ctx.job_id)
+            if data.get('disciplines'):
+                break
+            log.warning('edital_reader_sem_disciplinas', job_id=ctx.job_id, tentativa=attempt)
 
         if not data.get('disciplines'):
             raise ValueError('Nenhuma disciplina identificada no edital.')
 
+        if ctx.cargo_hint:
+            # Leitura já focada no cargo: o ContentExtractor não precisa refazer
+            ctx.cargo_focus_read = True
         ctx.analysis    = data
         ctx.disciplines = data.get('disciplines', [])
         log.info('edital_read', job_id=ctx.job_id, disciplines=len(ctx.disciplines),
                  cargos=len(data.get('cargos_disponiveis', [])), banca=ctx.banca_name)
         return ctx
+
+    @staticmethod
+    def build_prompt(edital_text: str, cargo_hint: str = '') -> str:
+        if cargo_hint:
+            return _READER_CARGO_PROMPT.format(
+                cargo=cargo_hint, text=_build_cargo_context(edital_text, cargo_hint),
+            )
+        return _READER_PROMPT.format(text=edital_text[:65_000])
+
+    @staticmethod
+    def _read(prompt: str, job_id: str) -> dict:
+        agent = _make_agent(_READER_INSTRUCTIONS, EditalAnalysis, max_tokens=8192)
+        try:
+            result: EditalAnalysis = _run_agent(agent, prompt, EditalAnalysis)
+            return result.model_dump()
+        except Exception as exc:
+            log.warning('edital_reader_fallback', error=str(exc), job_id=job_id)
+        # Fallback: sem schema forçado, parseia JSON manualmente
+        _json_suffix = '\n\nRetorne SOMENTE o objeto JSON. Sem markdown, sem texto antes ou depois.'
+        agent_plain = _make_agent(_READER_INSTRUCTIONS + _json_suffix, max_tokens=8192)
+        try:
+            raw = _run_agent(agent_plain, prompt)
+        except Exception as exc:
+            log.warning('edital_reader_plain_falhou', error=str(exc), job_id=job_id)
+            return {}
+        from agents.tools.llm import parse_json
+        data = parse_json(raw)
+        return data if isinstance(data, dict) else {}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -504,6 +653,17 @@ class ContentExtractorAgent:
 
         cargos = ctx.analysis.get('cargos_disponiveis') or [ctx.analysis.get('cargo', '')]
 
+        # Leitura já focada no cargo (EditalReader com cargo_hint): disciplinas já são do cargo
+        if ctx.cargo_focus_read and ctx.disciplines:
+            nome = (ctx.analysis.get('cargo') or '').strip()
+            if not nome or nome.lower() in ('não identificado', 'nao identificado'):
+                nome = ctx.cargo_hint
+            ctx.cargo_final       = nome
+            ctx.analysis['cargo'] = nome
+            log.info('content_extracted_focused', job_id=ctx.job_id, cargo=ctx.cargo_final,
+                     disciplines=len(ctx.disciplines))
+            return ctx
+
         # Atalho: se o mapeamento por cargo já foi extraído pelo EditalReaderAgent, use-o diretamente
         disciplines_por_cargo: dict = ctx.analysis.get('disciplines_por_cargo') or {}
         if disciplines_por_cargo:
@@ -519,13 +679,15 @@ class ContentExtractorAgent:
                 ctx.cargo_final       = matched_key
                 ctx.analysis['cargo'] = matched_key
                 ctx.analysis['disciplines'] = ctx.disciplines
+                # O total lido era do cargo principal: o EditalCheck confere o deste cargo
+                ctx.analysis['total_questoes'] = 0
                 log.info('content_extracted_from_map', job_id=ctx.job_id, cargo=ctx.cargo_final,
                          disciplines=len(ctx.disciplines))
                 return ctx
 
         # Fallback: chama o LLM passando o texto do edital para extrair disciplinas do cargo
         edital_section = (
-            f"EDITAL ORIGINAL (trecho):\n{ctx.edital_text[:25_000]}"
+            f"EDITAL ORIGINAL (trechos):\n{_build_cargo_context(ctx.edital_text, ctx.cargo_hint, max_chars=60_000)}"
             if ctx.edital_text else ""
         )
         prompt = _CONTENT_PROMPT.format(
@@ -550,6 +712,270 @@ class ContentExtractorAgent:
         log.info('content_extracted', job_id=ctx.job_id, cargo=ctx.cargo_final,
                  disciplines=len(ctx.disciplines))
         return ctx
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# AGENTE 3b - EditalCheckAgent (confere o quadro de provas do cargo)
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# Regra (Danilo, 07/12/2026): todo edital é conferido antes de montar o simulado.
+# O simulado segue o quadro de provas do cargo: número de questões de cada
+# disciplina e total da prova objetiva. Nada de estimativa: se o edital não
+# fecha a conta, o simulado não é criado.
+
+_QUADRO_MARKERS = [
+    'QUADRO DE PROVAS', 'QUADRO DAS PROVAS', 'DAS PROVAS', 'PROVA OBJETIVA', 'PROVAS OBJETIVAS',
+    'NÚMERO DE QUESTÕES', 'NUMERO DE QUESTOES', 'Nº DE QUESTÕES', 'N° DE QUESTÕES', 'NO DE QUESTÕES',
+    'QUANTIDADE DE QUESTÕES', 'TOTAL DE QUESTÕES', 'QUANTIDADE DE ITENS', 'NÚMERO DE ITENS',
+]
+_QUADRO_WINDOW_CHARS = 5_000
+_CHECK_ATTEMPTS      = 2
+
+_CHECK_INSTRUCTIONS = _EDITAL_CONTEXT_RULES + """\
+Você é o Agente Conferente do Quadro de Provas do sistema Nexus AI.
+Sua única tarefa é copiar, do edital, o quadro da PROVA OBJETIVA de um cargo:
+as disciplinas, o número de questões de cada uma e o total de questões.
+
+REGRAS:
+- Copie os números exatamente como estão no edital. NUNCA estime, arredonde ou distribua.
+- Os quadros costumam agrupar cargos pelo nível de escolaridade ou por código: use o quadro em que o cargo aparece.
+- Só a prova OBJETIVA: redação, prova discursiva, prática, títulos e TAF ficam de fora.
+- Se o número de uma disciplina não estiver no edital, use 0. Se o total não estiver, use 0.
+- Retificações têm precedência sobre o edital original.
+- Em "trecho", copie a linha/tabela do edital de onde tirou os números (no máximo 400 caracteres).
+"""
+
+_CHECK_PROMPT = """\
+Cargo: "{cargo}"
+
+Disciplinas que já identificamos para esse cargo (podem estar com números errados):
+{disciplinas}
+
+Copie do edital abaixo o quadro da prova objetiva DESSE cargo.
+
+EDITAL:
+{text}"""
+
+
+def _norm_nome(s: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize('NFD', (s or '').lower()).encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z0-9]+', ' ', s).strip()
+
+
+_STOPWORDS_NOME = {'de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'em', 'no', 'na', 'nos', 'nas', 'para'}
+
+
+def _tokens_nome(s: str) -> set[str]:
+    return {w for w in _norm_nome(s).split() if w not in _STOPWORDS_NOME and len(w) > 1}
+
+
+def _mesma_disciplina(a: str, b: str) -> bool:
+    """Compara nomes de disciplina tolerando variações ("Língua Portuguesa" x "Portuguesa")."""
+    na, nb = _norm_nome(a), _norm_nome(b)
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    ta, tb = _tokens_nome(a), _tokens_nome(b)
+    if not ta or not tb:
+        return False
+    return len(ta & tb) / min(len(ta), len(tb)) >= 0.6
+
+
+def problemas_estrutura(disciplines: list[dict], total: int) -> list[str]:
+    """
+    O que impede o simulado de seguir o edital. Lista vazia = estrutura conferida.
+
+    - toda disciplina precisa do número oficial de questões (> 0);
+    - o total da prova objetiva precisa estar no edital;
+    - a soma das disciplinas tem que ser igual a esse total.
+    """
+    if not disciplines:
+        return ['nenhuma disciplina da prova objetiva foi identificada']
+    problemas = []
+    for d in disciplines:
+        if int(d.get('question_count') or 0) <= 0:
+            problemas.append(f'a disciplina "{(d.get("name") or "").strip()}" está sem o número de questões')
+    soma = sum(int(d.get('question_count') or 0) for d in disciplines)
+    if int(total or 0) <= 0:
+        problemas.append('o total de questões da prova objetiva não foi encontrado')
+    elif soma != int(total):
+        problemas.append(f'a soma das disciplinas ({soma}) não bate com o total da prova ({int(total)})')
+    return problemas
+
+
+def _build_quadro_context(text: str, cargo: str, max_chars: int = 100_000) -> str:
+    """Início do edital + trechos do quadro de provas e das menções ao cargo."""
+    if len(text) <= max_chars:
+        return text
+    base_end = min(40_000, max_chars // 3)
+    windows: list[tuple[int, int, str]] = []
+
+    def add(start: int, size: int, label: str) -> None:
+        start = max(base_end, start - 300)
+        end   = min(len(text), start + size)
+        if end > start:
+            windows.append((start, end, label))
+
+    for marker in _QUADRO_MARKERS:
+        mp = _flex_pattern(marker)
+        if mp:
+            for m in mp.finditer(text, base_end):
+                add(m.start(), _QUADRO_WINDOW_CHARS, 'QUADRO')
+    cargo_pattern = _flex_pattern(cargo)
+    if cargo_pattern:
+        for m in cargo_pattern.finditer(text, base_end):
+            add(m.start(), 2_500, 'CARGO')
+
+    windows.sort()
+    merged: list[list] = []
+    for start, end, label in windows:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+            if label == 'QUADRO':
+                merged[-1][2] = label
+        else:
+            merged.append([start, end, label])
+
+    budget = max_chars - base_end
+    chosen: list[list] = []
+    for w in [w for w in merged if w[2] == 'QUADRO'] + [w for w in merged if w[2] != 'QUADRO']:
+        size = w[1] - w[0]
+        if size <= budget:
+            chosen.append(w)
+            budget -= size
+    chosen.sort()
+    extra = ''.join(
+        f'\n\n[...TRECHO ({label}, posição {start})...]\n{text[start:end]}'
+        for start, end, label in chosen
+    )
+    return (text[:base_end] + extra)[:max_chars]
+
+
+class EditalCheckAgent:
+    """
+    Agente 3b - Confere se a estrutura da prova bate com o edital.
+
+    1. Se a leitura já trouxe o total da prova e a soma das disciplinas bate, aprova.
+    2. Senão, relê só o quadro de provas do cargo e corrige os números
+       (disciplinas que não estão no quadro saem; as que faltam entram).
+    3. Se mesmo assim não fechar, o job falha com o motivo: o simulado
+       nunca é criado com número de questões diferente do edital.
+    """
+    name = 'EditalCheckAgent'
+
+    def run(self, ctx: AgentContext) -> AgentContext:
+        cargo = ctx.cargo_final or ctx.cargo_hint or ctx.analysis.get('cargo', '')
+        total = int(ctx.analysis.get('total_questoes') or 0)
+        problemas = problemas_estrutura(ctx.disciplines, total)
+        if not problemas:
+            self._aprovar(ctx, total, 'leitura do edital', '')
+            return ctx
+
+        log.warning('edital_check_divergente', job_id=ctx.job_id, cargo=cargo, problemas=problemas)
+        for tentativa in range(1, _CHECK_ATTEMPTS + 1):
+            quadro = self._ler_quadro(ctx, cargo)
+            if not quadro:
+                continue
+            discs  = self.aplicar_quadro(ctx.disciplines, quadro)
+            total_q = int(quadro.get('total_questoes') or 0)
+            problemas = problemas_estrutura(discs, total_q)
+            if not problemas:
+                ctx.disciplines = discs
+                ctx.analysis['disciplines']    = discs
+                ctx.analysis['total_questoes'] = total_q
+                self._aprovar(ctx, total_q, 'quadro de provas', quadro.get('trecho') or '')
+                return ctx
+            log.warning('edital_check_quadro_divergente', job_id=ctx.job_id, tentativa=tentativa,
+                        problemas=problemas)
+
+        raise ValueError(
+            f'Não foi possível conferir o número de questões do cargo "{cargo}" no edital: '
+            f'{"; ".join(problemas)}. O simulado não foi criado para não ficar diferente da prova. '
+            'Envie o edital completo (com o quadro de provas, anexos e retificações) e tente novamente.'
+        )
+
+    @staticmethod
+    def aplicar_quadro(disciplines: list[dict], quadro: dict) -> list[dict]:
+        """Ajusta as disciplinas aos números do quadro, preservando os tópicos já extraídos."""
+        itens = [q for q in (quadro.get('disciplinas') or []) if (q.get('name') or '').strip()]
+        if not itens:
+            # Quadro só com o total: mantém as disciplinas e deixa a soma ser conferida
+            return [dict(d) for d in disciplines]
+        nomes = [d.get('name', '') for d in disciplines]
+        par: dict[int, int] = {}          # índice no quadro -> índice em disciplines
+        usados: set[int] = set()
+
+        def casar(criterio) -> None:
+            for qi, item in enumerate(itens):
+                if qi in par:
+                    continue
+                for di, nome in enumerate(nomes):
+                    if di not in usados and criterio(nome, item['name']):
+                        par[qi] = di
+                        usados.add(di)
+                        break
+
+        casar(lambda a, b: _norm_nome(a) == _norm_nome(b))
+        casar(_mesma_disciplina)
+        # Sobras: nomes longos x curtos ("Realidade Étnica, Social... de Goiás" x "Realidade de Goiás")
+        casar(lambda a, b: len(_tokens_nome(a) & _tokens_nome(b)) >= 2)
+
+        resultado: list[dict] = []
+        for qi, item in enumerate(itens):
+            nova = dict(disciplines[par[qi]]) if qi in par else {'name': item['name'].strip(), 'topics': []}
+            nova['question_count'] = int(item.get('question_count') or 0)
+            if float(item.get('peso') or 0) > 0:
+                nova['peso'] = float(item['peso'])
+            resultado.append(nova)
+        for i, d in enumerate(disciplines):
+            if i not in usados:
+                log.info('edital_check_disciplina_fora_do_quadro', discipline=d.get('name'))
+        return resultado
+
+    @staticmethod
+    def _aprovar(ctx: AgentContext, total: int, fonte: str, trecho: str) -> None:
+        ctx.total_edital = total
+        ctx.verificacao_edital = {
+            'conferido':    True,
+            'total_edital': total,
+            'disciplinas':  {(d.get('name') or '').strip(): int(d.get('question_count') or 0)
+                             for d in ctx.disciplines},
+            'fonte':        fonte,
+            'trecho':       (trecho or '')[:400],
+        }
+        log.info('edital_check_ok', job_id=ctx.job_id, total=total, fonte=fonte)
+
+    @staticmethod
+    def _ler_quadro(ctx: AgentContext, cargo: str) -> dict | None:
+        from agents.simulado.schemas import QuadroProvas
+        disciplinas = '\n'.join(
+            f'- {(d.get("name") or "").strip()}: {int(d.get("question_count") or 0)} questões'
+            for d in ctx.disciplines
+        ) or '- (nenhuma)'
+        prompt = _CHECK_PROMPT.format(
+            cargo=cargo, disciplinas=disciplinas,
+            text=_build_quadro_context(ctx.edital_text or '', cargo),
+        )
+        try:
+            agent  = _make_agent(_CHECK_INSTRUCTIONS, QuadroProvas, max_tokens=2048)
+            result = _run_agent(agent, prompt, QuadroProvas)
+            return result.model_dump()
+        except Exception as exc:
+            log.warning('edital_check_fallback', error=str(exc)[:300], job_id=ctx.job_id)
+        try:
+            agent_plain = _make_agent(
+                _CHECK_INSTRUCTIONS + '\nResponda SOMENTE com JSON: '
+                '{"cargo": "", "total_questoes": 0, "disciplinas": [{"name": "", "question_count": 0, "peso": 0}], "trecho": ""}',
+                max_tokens=2048,
+            )
+            from agents.tools.llm import parse_json
+            data = parse_json(_run_agent(agent_plain, prompt))
+            return QuadroProvas.model_validate(data).model_dump() if isinstance(data, dict) else None
+        except Exception as exc:
+            log.warning('edital_check_falhou', error=str(exc)[:300], job_id=ctx.job_id)
+            return None
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -676,6 +1102,20 @@ class BancaStyleAgent:
 # AGENTE 7 - BankSearchAgent
 # ═══════════════════════════════════════════════════════════════════════════════
 
+# Palavras genéricas que não identificam a disciplina
+_DISC_STOPWORDS = {
+    'conhecimentos', 'conhecimento', 'gerais', 'geral', 'especificos', 'específicos',
+    'noções', 'nocoes', 'basicas', 'básicas', 'estado', 'município', 'municipio',
+    'social', 'sociais', 'para', 'sobre', 'área', 'area', 'atuação', 'atuacao',
+}
+
+
+def _disc_words(disc_name: str) -> list[str]:
+    """Palavras que identificam a disciplina (ex.: 'Raciocínio', 'Lógico', 'Matemático')."""
+    words = [w for w in re.split(r'[\W_]+', disc_name or '') if len(w) > 3]
+    return [w for w in words if w.lower() not in _DISC_STOPWORDS][:6]
+
+
 class BankSearchAgent:
     """
     Agente 7 - Busca questões no banco existente.
@@ -698,7 +1138,8 @@ class BankSearchAgent:
             needed = max(1, disc.get('question_count') or 5)
             topics = disc.get('topics') or []
 
-            found = self._search_disc(name, topics, ctx.banca_name, needed, used_ids)
+            found = self._search_disc(name, topics, ctx.banca_name, needed, used_ids,
+                                      n_alt=ctx.num_alternativas)
             used_ids.update(q.id for q in found)
             ctx.bank_found[name] = found
 
@@ -714,9 +1155,14 @@ class BankSearchAgent:
         banca_name: str,
         needed:     int,
         used_ids:   set,
+        n_alt:      int = 5,
     ) -> list:
-        from django.db.models import Q
+        from django.db.models import Count, Q
         from quizzes.models import Question
+
+        # Só questões com o nº de alternativas do edital (ex.: 4 = A-D)
+        def _com_n_alt(qs):
+            return qs.annotate(_n_opts=Count('options', distinct=True)).filter(_n_opts=n_alt)
 
         results:   list = []
         found_ids: set  = set(used_ids)
@@ -730,13 +1176,14 @@ class BankSearchAgent:
                 exclude_ids = found_ids,
                 banca_name  = banca_name,
             )
+            semantic = [q for q in semantic if len(q.options.all()) == n_alt]
             results.extend(semantic)
             found_ids.update(q.id for q in semantic)
 
         # 2. ORM - mesma banca
         if len(results) < needed:
             gap     = needed - len(results)
-            base_qs = (
+            base_qs = _com_n_alt(
                 Question.objects
                 .filter(is_active=True, discipline__name__icontains=disc_name)
                 .exclude(id__in=found_ids)
@@ -752,8 +1199,8 @@ class BankSearchAgent:
         if len(results) < needed:
             gap  = needed - len(results)
             rest = list(
-                Question.objects
-                .filter(is_active=True, discipline__name__icontains=disc_name)
+                _com_n_alt(Question.objects
+                .filter(is_active=True, discipline__name__icontains=disc_name))
                 .exclude(id__in=found_ids)
                 .select_related('discipline', 'banca')
                 .prefetch_related('options')
@@ -762,8 +1209,13 @@ class BankSearchAgent:
             results.extend(rest)
             found_ids.update(q.id for q in rest)
 
-        # 4. Palavras-chave dos tópicos
-        if len(results) < needed and topics:
+        # 4. Palavras-chave dos tópicos - só em disciplinas com nome parecido.
+        # Sem esse filtro a busca varria o banco inteiro: em HML, "Raciocínio
+        # Lógico-Matemático" puxou questões de Python ("estruturas", "sequências").
+        disc_q = Q()
+        for word in _disc_words(disc_name):
+            disc_q |= Q(discipline__name__icontains=word)
+        if len(results) < needed and topics and disc_q:
             gap     = needed - len(results)
             topic_q = Q()
             for topic in topics[:10]:
@@ -773,8 +1225,8 @@ class BankSearchAgent:
                     topic_q |= Q(tags__name__icontains=word)
             if topic_q:
                 extra = list(
-                    Question.objects
-                    .filter(is_active=True).filter(topic_q)
+                    _com_n_alt(Question.objects
+                    .filter(is_active=True).filter(disc_q).filter(topic_q))
                     .exclude(id__in=found_ids)
                     .distinct()
                     .select_related('discipline', 'banca')
@@ -796,17 +1248,19 @@ Cria questões originais e inéditas para concursos públicos brasileiros.
 Excelência técnica, pedagogia sólida e fidelidade ao estilo da banca.
 
 REGRAS ABSOLUTAS:
-1. Exatamente 5 alternativas (A, B, C, D, E)
+1. Exatamente o número de alternativas pedido (segue o edital: 4 = A-D, 5 = A-E)
 2. Exatamente 1 alternativa correta
 3. Questões 100% originais - nunca reproduza questões conhecidas
 4. Cada questão aborda um tópico diferente dos já cobertos
 5. Distratores plausíveis e tecnicamente fundamentados
 6. Compatibilidade com o cargo e nível do concurso
 7. Justificativa clara e precisa da resposta correta
+8. Texto puro, sem markdown: nada de **, __ ou #. Para destacar uma palavra, use aspas ("palavra")
+9. O enunciado não cita a banca nem o concurso ("a banca X costuma cobrar..."): vá direto ao assunto
 """
 
 _GEN_PROMPT = """\
-Crie exatamente {count} questões de múltipla escolha para:
+Crie exatamente {count} questões de múltipla escolha, cada uma com EXATAMENTE {n_alt} alternativas ({letras}), para:
 - Concurso:   {concurso}
 - Cargo:      {cargo}
 - Disciplina: {discipline}
@@ -821,6 +1275,38 @@ Conteúdo programático da disciplina:
 Tópicos JÁ ABORDADOS (NÃO repita):
 {covered_topics}
 """
+
+
+_MD_BOLD = re.compile(r'\*\*(.+?)\*\*|__(.+?)__', re.DOTALL)
+
+
+def _sem_markdown(texto: str) -> str:
+    """A tela mostra o texto puro: '**palavra**' aparecia com os asteriscos."""
+    if not texto:
+        return texto
+    texto = _MD_BOLD.sub(lambda m: f'“{m.group(1) or m.group(2)}”', texto)
+    return texto.replace('**', '')
+
+
+def _limpar_questao_banco(question) -> None:
+    """Questão do banco salva antes da limpeza de markdown: tira os ** no próprio registro."""
+    if '**' in (question.text or '') or '__' in (question.text or ''):
+        question.text = _sem_markdown(question.text)
+        question.save(update_fields=['text'])
+    for o in question.options.all():
+        if '**' in (o.text or '') or '__' in (o.text or ''):
+            o.text = _sem_markdown(o.text)[:500]
+            o.save(update_fields=['text'])
+
+
+def _limpar_questao(q: dict) -> dict:
+    q['text'] = _sem_markdown(q.get('text') or '')
+    for o in q.get('options') or []:
+        if isinstance(o, dict):
+            o['text'] = _sem_markdown(o.get('text') or '')
+    if q.get('justification'):
+        q['justification'] = _sem_markdown(q['justification'])
+    return q
 
 
 class QuestionGeneratorAgent:
@@ -866,21 +1352,30 @@ class QuestionGeneratorAgent:
         log.info('generator_done', job_id=ctx.job_id, total_generated=total_gen)
         return ctx
 
-    def _generate_disc(self, disc: dict, ctx: AgentContext) -> list[dict]:
+    def _generate_disc(self, disc: dict, ctx: AgentContext, gap: int | None = None) -> list[dict]:
         name   = (disc.get('name') or '').strip()
         needed = max(1, disc.get('question_count') or 5)
         topics = disc.get('topics') or []
-        gap    = needed - len(ctx.bank_found.get(name) or [])
+        if gap is None:
+            gap = needed - len(ctx.bank_found.get(name) or [])
         if gap <= 0:
             return []
 
+        target     = gap + max(1, round(gap * _SURPLUS_PCT))
         all_qs:    list[dict] = []
-        remaining = gap
-        agent     = _make_agent(_GEN_INSTRUCTIONS, QuestionsBatch, max_tokens=8192,
-                                temperature=0.4)
+        remaining  = target
+        batch_size = _BATCH_SIZE
+        # Chamadas suficientes para cobrir o alvo + folga para repor falhas/descartes
+        max_calls  = -(-target // _BATCH_SIZE) + 5
+        last_error = ''
+        agent      = _make_agent(_GEN_INSTRUCTIONS, QuestionsBatch, max_tokens=8192,
+                                 temperature=0.4)
+        validator  = ValidatorAgent()
 
-        while remaining > 0:
-            batch       = min(remaining, _BATCH_SIZE)
+        for _ in range(max_calls):
+            if remaining <= 0:
+                break
+            batch       = min(remaining, batch_size)
             covered     = ctx.memory.covered_topics(name)
             topics_str  = '\n'.join(f'- {t}' for t in (topics or ['Conteúdo geral']))
             covered_str = '\n'.join(f'- {t}' for t in covered[-15:]) or 'Nenhum ainda.'
@@ -894,23 +1389,37 @@ class QuestionGeneratorAgent:
                 banca_style    = ctx.banca_style or DEFAULT_BANCA_STYLE,
                 topics         = topics_str,
                 covered_topics = covered_str,
+                n_alt          = ctx.num_alternativas,
+                letras         = ', '.join('ABCDE'[:ctx.num_alternativas]),
             )
 
             try:
                 result: QuestionsBatch = _run_agent(agent, prompt, QuestionsBatch)
-                new_qs = [q.model_dump() for q in result.questions[:batch]]
-
-                all_qs.extend(new_qs)
-                for q in new_qs:
-                    t = q.get('topic', '') if isinstance(q, dict) else getattr(q, 'topic', '')
-                    if t:
-                        ctx.memory.add_covered_topic(name, t)
-
             except Exception as exc:
-                log.error('generator_batch_error', discipline=name, error=str(exc))
-                break
+                # Resposta cortada/inválida: tenta de novo com lote menor em vez de desistir
+                last_error = str(exc)
+                log.warning('generator_batch_error', discipline=name, batch=batch, error=last_error[:300])
+                batch_size = max(_MIN_BATCH, batch_size // 2)
+                continue
 
-            remaining -= batch
+            new_qs = [_limpar_questao(q.model_dump()) for q in result.questions[:batch]]
+            # Só conta as que vão passar no ValidatorAgent, para repor as descartadas
+            new_qs = [q for q in new_qs if validator._validate(q, ctx.num_alternativas) is None]
+            all_qs.extend(new_qs)
+            remaining -= len(new_qs)
+            for q in new_qs:
+                t = q.get('topic', '')
+                if t:
+                    ctx.memory.add_covered_topic(name, t)
+
+        if len(all_qs) < gap:
+            log.warning('generator_incompleto', discipline=name, needed=gap,
+                        generated=len(all_qs), error=last_error[:300])
+            if not all_qs:
+                raise RuntimeError(
+                    f'Nenhuma questão gerada para "{name}"'
+                    + (f': {last_error[:200]}' if last_error else '.')
+                )
 
         return all_qs
 
@@ -931,7 +1440,7 @@ class ValidatorAgent:
             ok: list[dict] = []
             for q in questions:
                 q_dict = q if isinstance(q, dict) else (q.model_dump() if hasattr(q, 'model_dump') else {})
-                err = self._validate(q_dict)
+                err = self._validate(q_dict, ctx.num_alternativas)
                 if err:
                     total_drop += 1
                     log.debug('question_dropped', discipline=disc_name, reason=err)
@@ -943,14 +1452,15 @@ class ValidatorAgent:
         log.info('validator_done', job_id=ctx.job_id, ok=total_ok, dropped=total_drop)
         return ctx
 
-    def _validate(self, q: dict) -> str | None:
+    def _validate(self, q: dict, n_alt: int = 5) -> str | None:
         text = (q.get('text') or '').strip()
         if not text or len(text) < 20:
             return f'enunciado inválido ({len(text)} chars)'
 
         opts = q.get('options') or []
-        if len(opts) != 5:
-            return f'{len(opts)} alternativas (esperado 5)'
+        if len(opts) != n_alt:
+            return f'{len(opts)} alternativas (o edital pede {n_alt})'
+        validas = set('ABCDE'[:n_alt])
 
         seen_letters: set = set()
         for i, opt in enumerate(opts):
@@ -960,7 +1470,7 @@ class ValidatorAgent:
             if not opt_text:
                 return f'alternativa {i + 1} inválida'
             if letter:
-                if letter not in self._VALID_LETTERS:
+                if letter not in validas:
                     return f'letra inválida: {letter}'
                 if letter in seen_letters:
                     return f'letra duplicada: {letter}'
@@ -1001,6 +1511,10 @@ Avalie cada questão e reprove se houver:
 Aprove questões corretas, claras e bem formuladas. Seja criterioso mas justo.
 """
 
+_REVIEW_CHUNK      = 10
+_REVIEW_TEXT_MAX   = 3_000
+_REVIEW_OPTION_MAX = 800
+
 _REVIEWER_PROMPT = """\
 Revise as questões abaixo para o cargo "{cargo}" - banca "{banca}":
 
@@ -1021,6 +1535,7 @@ class PedagogicalReviewerAgent:
         if total_gen < self._MIN_QUESTIONS_FOR_REVIEW:
             log.info('reviewer_skip', job_id=ctx.job_id, reason='poucas_questoes',
                      total=total_gen)
+            self._trim_to_needed(ctx)
             return ctx
 
         reviewed_ok = reviewed_drop = 0
@@ -1035,14 +1550,36 @@ class PedagogicalReviewerAgent:
 
         log.info('reviewer_done', job_id=ctx.job_id, approved=reviewed_ok,
                  dropped=reviewed_drop)
+        self._trim_to_needed(ctx)
         return ctx
 
+    @staticmethod
+    def _trim_to_needed(ctx: AgentContext) -> None:
+        """Corta a folga gerada a mais: cada disciplina fica com o nº de questões do edital."""
+        for d in ctx.disciplines:
+            name   = (d.get('name') or '').strip()
+            needed = max(1, d.get('question_count') or 5)
+            gap    = max(0, needed - len(ctx.bank_found.get(name) or []))
+            qs     = ctx.validated.get(name)
+            if qs and len(qs) > gap:
+                ctx.validated[name] = qs[:gap]
+
     def _review_batch(self, questions: list[dict], ctx: AgentContext) -> list[dict]:
+        """Revisa em blocos; cada bloco que falhar é aprovado como está."""
+        approved: list[dict] = []
+        for start in range(0, len(questions), _REVIEW_CHUNK):
+            approved.extend(self._review_chunk(questions[start:start + _REVIEW_CHUNK], ctx))
+        return approved
+
+    def _review_chunk(self, questions: list[dict], ctx: AgentContext) -> list[dict]:
+        # Texto completo: antes o enunciado era cortado em 300 caracteres e as
+        # alternativas em 150, e o revisor reprovava as questões "por estarem truncadas"
+        # (12 de 31 aprovadas no edital de São Miguel do Araguaia/GO).
         questions_light = [
             {
                 'index':          i,
-                'text':           q.get('text', '')[:300],
-                'options':        [{'letter': o.get('letter'), 'text': o.get('text', '')[:150]}
+                'text':           (q.get('text') or '')[:_REVIEW_TEXT_MAX],
+                'options':        [{'letter': o.get('letter'), 'text': (o.get('text') or '')[:_REVIEW_OPTION_MAX]}
                                    for o in (q.get('options') or [])],
                 'correct_answer': q.get('correct_answer', ''),
             }
@@ -1059,10 +1596,110 @@ class PedagogicalReviewerAgent:
         try:
             result: ReviewBatch = _run_agent(agent, prompt, ReviewBatch)
             rejected = {r.index for r in result.reviews if not r.approved}
+            for r in result.reviews:
+                if not r.approved:
+                    log.info('reviewer_reprovou', index=r.index, issue=(r.issue or '')[:200])
             return [q for i, q in enumerate(questions) if i not in rejected]
         except Exception as exc:
             log.warning('reviewer_fallback', error=str(exc), job_id=ctx.job_id)
             return questions  # aprova tudo em caso de erro
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# AGENTE 10b - GapFillerAgent
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _texto_chave(texto) -> str:
+    return ' '.join((texto or '').lower().split())
+
+
+def deduplicar(ctx: AgentContext) -> None:
+    """
+    Tira o que o montador descartaria, para a contagem de faltas bater com o que
+    será salvo: questão do banco repetida em outra disciplina, questão gerada com
+    o mesmo enunciado de outra (do banco ou gerada). Antes a contagem dizia que
+    não faltava nada, o montador descartava a repetida e o job falhava com 9 de 10.
+    """
+    vistos_ids: set = set()
+    vistos_txt: set = set()
+    for d in ctx.disciplines:
+        name = (d.get('name') or '').strip()
+        banco = []
+        for q in ctx.bank_found.get(name) or []:
+            chave = _texto_chave(getattr(q, 'text', ''))
+            if q.id in vistos_ids or (chave and chave in vistos_txt):
+                continue
+            vistos_ids.add(q.id)
+            vistos_txt.add(chave)
+            banco.append(q)
+        if name in ctx.bank_found:
+            ctx.bank_found[name] = banco
+    for d in ctx.disciplines:
+        name = (d.get('name') or '').strip()
+        if name not in ctx.validated:
+            continue
+        geradas = []
+        for q in ctx.validated.get(name) or []:
+            chave = _texto_chave(q.get('text') if isinstance(q, dict) else getattr(q, 'text', ''))
+            if not chave or chave in vistos_txt:
+                continue
+            vistos_txt.add(chave)
+            geradas.append(q)
+        ctx.validated[name] = geradas
+
+
+def faltas_por_disciplina(ctx: AgentContext) -> list[tuple[dict, int]]:
+    """Disciplinas que ainda não têm o nº de questões do edital (banco + geradas)."""
+    deduplicar(ctx)
+    faltas = []
+    for d in ctx.disciplines:
+        name   = (d.get('name') or '').strip()
+        needed = max(1, d.get('question_count') or 5)
+        tem    = len(ctx.bank_found.get(name) or []) + len(ctx.validated.get(name) or [])
+        if tem < needed:
+            faltas.append((d, needed - tem))
+    return faltas
+
+
+class GapFillerAgent:
+    """
+    Agente 10b - Garante o número exato de questões do edital em cada disciplina.
+
+    Depois da revisão pedagógica pode faltar questão (reprovadas, lote que falhou).
+    Gera de novo só o que falta, com revisão, por algumas rodadas; na última
+    rodada aceita as que passam no ValidatorAgent. Se ainda faltar (IA fora do ar),
+    falha o job em vez de salvar um simulado incompleto.
+    """
+    name = 'GapFillerAgent'
+    _RODADAS_COM_REVISAO = 3
+
+    def run(self, ctx: AgentContext) -> AgentContext:
+        gerador  = QuestionGeneratorAgent()
+        revisor  = PedagogicalReviewerAgent()
+        for rodada in range(self._RODADAS_COM_REVISAO + 1):
+            faltas = faltas_por_disciplina(ctx)
+            if not faltas:
+                return ctx
+            revisar = rodada < self._RODADAS_COM_REVISAO
+            log.info('gap_filler_rodada', job_id=ctx.job_id, rodada=rodada + 1, revisar=revisar,
+                     faltas={(d.get('name') or ''): n for d, n in faltas})
+            for disc, falta in faltas:
+                name = (disc.get('name') or '').strip()
+                try:
+                    novas = gerador._generate_disc(disc, ctx, gap=falta)
+                except Exception as exc:
+                    log.warning('gap_filler_erro', discipline=name, error=str(exc)[:300])
+                    ctx.generation_errors[name] = str(exc)
+                    continue
+                if revisar and novas:
+                    novas = revisor._review_batch(novas, ctx)
+                ctx.validated.setdefault(name, []).extend(novas[:falta])
+
+        faltas = faltas_por_disciplina(ctx)
+        if faltas:
+            detalhe = ', '.join(f'{(d.get("name") or "")}: faltam {n}' for d, n in faltas)
+            raise ValueError(f'Não foi possível gerar todas as questões do edital ({detalhe}). Tente novamente.')
+        return ctx
 
 
 # ─── Localidade helpers ───────────────────────────────────────────────────────
@@ -1096,6 +1733,50 @@ def _state_name_from_code(state_code: str) -> str:
 # AGENTE 11 - AssemblerAgent
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def _peso_valido(valor) -> float:
+    """Peso de uma questão vindo do edital: número positivo (até 10); senão 1."""
+    try:
+        peso = float(valor)
+    except (TypeError, ValueError):
+        return 1.0
+    return peso if 0 < peso <= 10 else 1.0
+
+
+def regras_do_edital(ctx: AgentContext, disc_summary: list[dict]) -> dict:
+    """
+    Regras da prova objetiva lidas do edital, para gravar no simulado:
+    nº de alternativas, duração, pontuação mínima (em pontos) e pesos.
+    A pontuação mínima só vale se for coerente com o total de pontos.
+    """
+    total = sum(d['total'] * d.get('peso', 1.0) for d in disc_summary)
+    a = ctx.analysis or {}
+
+    minima = a.get('pontuacao_minima')
+    try:
+        minima = float(minima) if minima is not None else None
+    except (TypeError, ValueError):
+        minima = None
+    if minima is not None and not (0 < minima <= total):
+        minima = None
+
+    duracao = a.get('duracao_minutos')
+    try:
+        duracao = int(duracao) if duracao else None
+    except (TypeError, ValueError):
+        duracao = None
+    if duracao is not None and not (10 <= duracao <= 600):
+        duracao = None
+
+    return {
+        'num_alternativas': ctx.num_alternativas,
+        'duracao_minutos':  duracao,
+        'pontuacao_minima': minima,
+        'pontuacao_total':  int(total) if float(total).is_integer() else round(total, 2),
+        'pesos':            {d['name']: d.get('peso', 1.0) for d in disc_summary},
+        'questoes':         {d['name']: d['total'] for d in disc_summary},
+    }
+
+
 class AssemblerAgent:
     """Agente 11 - Persiste o simulado completo no banco de dados (sem LLM)."""
     name = 'AssemblerAgent'
@@ -1118,20 +1799,26 @@ class AssemblerAgent:
         )
 
         with transaction.atomic():
-            nature_obj = self._get_or_create_nature(ctx.concurso)
+            nature_obj = self._get_or_create_nature(
+                ' '.join(filter(None, [ctx.concurso, ctx.analysis.get('orgao', '')])),
+            )
             banca_obj  = self._get_or_create_banca(ctx.banca_name, ctx.banca_sigla, slugify)
 
             all_questions: list = []
             disc_summary:  list = []
             used_ids:      set  = set()
+            pesos_questoes: dict = {}
 
             for disc in ctx.disciplines:
                 name     = (disc.get('name') or '').strip()
                 needed   = max(1, disc.get('question_count') or 5)
+                peso     = _peso_valido(disc.get('peso'))
                 disc_obj = self._get_or_create_discipline(name, slugify)
 
                 bank_qs = [q for q in (ctx.bank_found.get(name) or []) if q.id not in used_ids]
                 used_ids.update(q.id for q in bank_qs)
+                for q in bank_qs:
+                    _limpar_questao_banco(q)
 
                 saved_gen: list = []
                 for q_data in (ctx.validated.get(name) or []):
@@ -1145,10 +1832,17 @@ class AssemblerAgent:
                             except Exception:
                                 pass
 
-                disc_total = bank_qs + saved_gen
+                disc_total = (bank_qs + saved_gen)[:needed]
+                if len(disc_total) < needed:
+                    raise ValueError(
+                        f'Disciplina "{name}" ficou com {len(disc_total)} de {needed} questões '
+                        'exigidas pelo edital. Tente novamente.'
+                    )
                 all_questions.extend(disc_total)
+                pesos_questoes.update({q.id: peso for q in disc_total})
                 disc_summary.append({
                     'name':          name,
+                    'peso':          peso,
                     'needed':        needed,
                     'found_in_bank': len(bank_qs),
                     'generated':     len(saved_gen),
@@ -1157,6 +1851,12 @@ class AssemblerAgent:
 
             if not all_questions:
                 raise ValueError('Nenhuma questão disponível para montar o simulado.')
+            # Última trava: o total tem que ser o da prova objetiva do edital
+            if ctx.total_edital and len(all_questions) != ctx.total_edital:
+                raise ValueError(
+                    f'O simulado ficou com {len(all_questions)} questões, mas o edital prevê '
+                    f'{ctx.total_edital} para o cargo. Tente novamente.'
+                )
 
             concurso = ctx.analysis.get('concurso', 'Concurso Público')
             # Remove o texto "Edital (de Abertura) nº" mas preserva o número (ex: 001/2025)
@@ -1187,6 +1887,8 @@ class AssemblerAgent:
                 d = parse_date(date_str)
                 return tz.make_aware(_dt(d.year, d.month, d.day)) if d else None
 
+            regras = regras_do_edital(ctx, disc_summary)
+
             quiz = Quiz.objects.create(
                 creator            = user,
                 created_by         = user,
@@ -1209,12 +1911,18 @@ class AssemblerAgent:
                 start_date         = _aware_date(ctx.start_date) if ctx.start_date else None,
                 end_date           = _aware_date(ctx.end_date)   if ctx.end_date   else None,
                 allowed_attempts   = ctx.allowed_attempts,
-                time_limit_minutes = ctx.time_limit_minutes,
+                time_limit_minutes = (regras['duracao_minutos'] if ctx.time_limit_minutes == TEMPO_DO_EDITAL
+                                      else ctx.time_limit_minutes),
                 scoring_mode       = ctx.scoring_mode,
+                nota_minima        = regras['pontuacao_minima'],
+                regras_edital      = regras,
             )
 
             for idx, question in enumerate(all_questions):
-                QuizQuestion.objects.create(quiz=quiz, question=question, order_index=idx)
+                QuizQuestion.objects.create(
+                    quiz=quiz, question=question, order_index=idx,
+                    peso=pesos_questoes.get(question.id, 1.0),
+                )
 
             # ── Localidade escolhida pelo usuário ──────────────────────────────
             if ctx.localidade_hint:
@@ -1234,7 +1942,7 @@ class AssemblerAgent:
                 if disc_obj:
                     QuizDiscipline.objects.get_or_create(
                         quiz=quiz, discipline=disc_obj,
-                        defaults={'question_count': ds['total']},
+                        defaults={'question_count': ds['total'], 'peso': ds['peso']},
                     )
 
             total_needed = sum(d['needed']        for d in disc_summary)
@@ -1253,7 +1961,8 @@ class AssemblerAgent:
                 'cargo':                 ctx.cargo_final,
                 'escolaridade':          ctx.analysis.get('escolaridade', 'Não identificado'),
                 'total_questoes':        len(all_questions),
-                'total_declarado':       total_needed,
+                'total_declarado':       ctx.total_edital or total_needed,
+                'verificacao_edital':    dict(ctx.verificacao_edital),
                 'total_banco':           total_bank,
                 'total_geradas':         total_gen,
                 'aderencia_pct':         adherence,
@@ -1302,8 +2011,8 @@ class AssemblerAgent:
     def _get_or_create_nature(concurso_name: str):
         """
         Matches the concurso name against active QuizNature types in the DB.
-        Never creates new types - only uses what's registered.
-        Falls back to 'Outros' or the first active type if nothing matches.
+        Falls back to 'Outros'. Never picks an unrelated type: if nothing matches
+        (ex.: HML só tinha "Programação"), usa/cria "Concurso Público" ou "Outros".
         """
         import unicodedata
         from quizzes.models import QuizNature
@@ -1324,31 +2033,39 @@ class AssemblerAgent:
             'outros':                 [],  # fallback
         }
 
+        def singular(s: str) -> str:
+            return ' '.join(w[:-1] if len(w) > 3 and w.endswith('s') else w for w in s.split())
+
         normalized_concurso = normalize(concurso_name or '')
 
-        # Carrega todos os tipos ativos do banco
-        active_natures = list(QuizNature.objects.filter(is_active=True))
-        if not active_natures:
-            # Nenhum tipo cadastrado — nada a combinar
-            return None
-
-        # Tenta combinar cada tipo do banco com o nome do concurso via palavras-chave
-        fallback = None
+        # Tenta combinar cada tipo ativo do banco com o nome do concurso via palavras-chave
         outros = None
-        for nature in active_natures:
+        concurso_like = None
+        for nature in QuizNature.objects.filter(is_active=True):
             key = normalize(nature.name)
             if key == 'outros':
                 outros = nature
                 continue
-            if fallback is None:
-                fallback = nature  # first active type as last resort
-
-            keywords = TYPE_KEYWORDS.get(key, [normalize(nature.name)])
+            # "Concursos Públicos" → "concurso publico" (bate com as palavras-chave)
+            keywords = TYPE_KEYWORDS.get(key) or TYPE_KEYWORDS.get(singular(key)) or [key, singular(key)]
+            if 'concurso' in singular(key) and concurso_like is None:
+                concurso_like = nature
             if any(kw in normalized_concurso for kw in keywords):
                 return nature
 
-        # Sem correspondência — prefere 'Outros' se cadastrado, senão o primeiro ativo
-        return outros or fallback
+        # Sem correspondência: concurso de órgão público é "Concurso Público" mesmo
+        # que o nome não diga; depois 'Outros'. Nunca um tipo qualquer como "Programação":
+        # se não houver nenhum dos dois cadastrado, cria.
+        if concurso_like:
+            return concurso_like
+        eh_concurso = any(kw in normalized_concurso for kw in TYPE_KEYWORDS['concurso publico'])
+        if outros and not eh_concurso:
+            return outros
+        nome = 'Concurso Público' if eh_concurso else 'Outros'
+        existente = QuizNature.all_objects.filter(name__iexact=nome).first()
+        if existente:
+            return existente
+        return QuizNature.objects.create(name=nome, color='#2563eb' if eh_concurso else '#6b7280')
 
     @classmethod
     def _get_or_create_banca(cls, name: str, sigla: str, slugify_fn):
@@ -1443,8 +2160,16 @@ class AssemblerAgent:
         text = (q.get('text') or '').strip()
         if not text:
             return None
-        if Question.objects.filter(text__iexact=text).exists():
-            return None
+        existente = (Question.objects.filter(text__iexact=text, is_active=True)
+                     .prefetch_related('options').first())
+        if existente:
+            # Mesma questão já está no banco: reaproveita (antes voltava None e a
+            # disciplina ficava com menos questões que o edital)
+            # Com outro nº de alternativas (ex.: 5 de um edital antigo contra 4 deste),
+            # cria uma questão nova em vez de perder a vaga.
+            n_opts = len((q.get('options') or []))
+            if len(existente.options.all()) == n_opts:
+                return existente
         question = Question.objects.create(
             text       = text,
             type       = 'multiple_choice',

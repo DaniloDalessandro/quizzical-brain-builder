@@ -9,6 +9,7 @@ Valida o resultado e lança ValueError descritivo se o PDF não for selecionáve
 
 from __future__ import annotations
 
+import hashlib
 import io
 
 from agents.core.logging import get_logger
@@ -16,6 +17,19 @@ from agents.core.logging import get_logger
 log = get_logger(__name__)
 
 _MIN_CHARS = 100
+
+# O mesmo edital passa por várias etapas (cargos, cotas, localidades, geração).
+# O texto extraído fica em cache pelo hash do PDF para não reprocessar o arquivo.
+_CACHE_PREFIX = 'pdf_text:'
+_CACHE_TTL    = 60 * 60 * 2  # 2h
+
+
+def _cache():
+    try:
+        from django.core.cache import cache
+        return cache
+    except Exception:
+        return None
 
 
 class PDFTool:
@@ -32,6 +46,18 @@ class PDFTool:
         Extrai texto do PDF.
         Lança ValueError se o texto extraído for insuficiente (PDF escaneado/imagem).
         """
+        key   = _CACHE_PREFIX + hashlib.sha256(file_bytes).hexdigest()
+        cache = _cache()
+        if cache is not None:
+            try:
+                cached = cache.get(key)
+            except Exception as exc:
+                log.warning('pdf_cache_get_falhou', error=str(exc))
+                cached = None
+            if cached:
+                log.info('pdf_extracted', chars=len(cached), cache=True)
+                return cached
+
         text = self._try_pdfplumber(file_bytes) or self._try_pypdf(file_bytes)
         stripped = (text or '').strip()
 
@@ -49,6 +75,11 @@ class PDFTool:
         if stripped.startswith('[Erro') or stripped.startswith('[Instale'):
             raise ValueError(f'Erro na extração do PDF: {stripped[:200]}')
 
+        if cache is not None:
+            try:
+                cache.set(key, stripped, timeout=_CACHE_TTL)
+            except Exception as exc:
+                log.warning('pdf_cache_set_falhou', error=str(exc))
         return stripped
 
     # ── Backends ─────────────────────────────────────────────────────────────
@@ -57,7 +88,12 @@ class PDFTool:
         try:
             import pdfplumber
             with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-                pages = [p.extract_text() or '' for p in pdf.pages]
+                pages = []
+                for page in pdf.pages:
+                    pages.append(page.extract_text() or '')
+                    # Libera os objetos da página: sem isso o pdfplumber guarda todas
+                    # na memória (edital de 143 páginas: pico de ~700 MB → ~30 MB).
+                    page.close()
                 text  = '\n'.join(p for p in pages if p.strip())
                 if len(text.strip()) >= _MIN_CHARS:
                     log.debug('pdf_backend', backend='pdfplumber', chars=len(text))

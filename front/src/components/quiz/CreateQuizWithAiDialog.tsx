@@ -281,7 +281,7 @@ export function CreateQuizWithAiDialog({
   const [selectedLocalidade, setSelectedLocalidade] = useState<string | null>(null);
   const [loadingLocalidades, setLoadingLocalidades] = useState(false);
   const [selectedAttempts, setSelectedAttempts]     = useState<number | null>(null);
-  const [selectedTimeLimit, setSelectedTimeLimit]   = useState<number | null | 'none'>('none');
+  const [selectedTimeLimit, setSelectedTimeLimit]   = useState<number | null | 'none' | 'edital'>('edital');
   const [jobId, setJobId]           = useState<string | null>(null);
   const [jobStatus, setJobStatus]   = useState<JobStatus | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -377,7 +377,7 @@ export function CreateQuizWithAiDialog({
     setSelectedLocalidade(null);
     setLoadingLocalidades(false);
     setSelectedAttempts(null);
-    setSelectedTimeLimit('none');
+    setSelectedTimeLimit('edital');
     setJobId(null);
     setJobStatus(null);
     setSubmitting(false);
@@ -1384,7 +1384,7 @@ export function CreateQuizWithAiDialog({
                   </Button>
                   <Button size="sm"
                     disabled={selectedAttempts === null}
-                    onClick={() => { setSelectedTimeLimit('none'); setStep('timelimit'); }}
+                    onClick={() => { setSelectedTimeLimit('edital'); setStep('timelimit'); }}
                     className="gap-2 bg-violet-600 hover:bg-violet-700 text-white min-w-[140px]"
                   >
                     Continuar<ArrowRight className="h-3.5 w-3.5" />
@@ -1412,6 +1412,7 @@ export function CreateQuizWithAiDialog({
               <ScrollArea className="flex-1 min-h-0">
                 <div className="px-6 py-5 space-y-2">
                   {([
+                    { value: 'edital' as const, label: 'Tempo da prova no edital', desc: 'Usa a duração da prova definida no edital do cargo (sem limite se o edital não informar)' },
                     { value: 'none' as const, label: 'Sem limite de tempo', desc: 'O participante pode levar o tempo que precisar' },
                     { value: 60,              label: '60 minutos',          desc: '1 hora para concluir' },
                     { value: 90,              label: '90 minutos',          desc: '1h30 para concluir' },
