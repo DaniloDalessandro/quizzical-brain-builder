@@ -342,6 +342,7 @@ class QuizExportView(APIView):
                 {
                     'id':          str(o.id),
                     'text':        o.text,
+                    'image':       request.build_absolute_uri(o.image.url) if o.image else None,
                     'is_correct':  bool(o.is_correct),
                     'order_index': o.order_index,
                 }
@@ -534,10 +535,47 @@ class QuizLocalityDetailView(APIView):
 
 # ─── Banco de questões ────────────────────────────────────────────────────────
 
+def _url_imagem(obj):
+    imagem = getattr(obj, 'image', None)
+    return imagem.url if imagem else None
+
+
+_PREFIXO_IMAGEM_OPCAO = 'option_image_'
+
+
+class ImagemInvalida(Exception):
+    pass
+
+
+def _validar_imagem(arquivo) -> None:
+    """Recusa arquivo que não é imagem (o ImageField só confere no form)."""
+    from PIL import Image
+    try:
+        Image.open(arquivo).verify()
+    except Exception as exc:
+        raise ImagemInvalida(f'"{arquivo.name}" não é uma imagem válida.') from exc
+    finally:
+        arquivo.seek(0)
+
+
 def _salvar_imagem(question, request) -> None:
+    """Grava a figura do enunciado (image) e as das alternativas (option_image_<id>)."""
     if request.FILES.get('image'):
+        _validar_imagem(request.FILES['image'])
         question.image = request.FILES['image']
         question.save(update_fields=['image'])
+    opcoes = None
+    for chave, arquivo in request.FILES.items():
+        if not chave.startswith(_PREFIXO_IMAGEM_OPCAO):
+            continue
+        if opcoes is None:
+            opcoes = {str(o.pk): o for o in question.options.all()}
+        opcao = opcoes.get(chave[len(_PREFIXO_IMAGEM_OPCAO):])
+        if opcao is None:
+            raise ImagemInvalida('Alternativa da imagem não encontrada nesta questão.')
+        _validar_imagem(arquivo)
+        opcao.image = arquivo
+        opcao.save(update_fields=['image', 'updated_at'])
 
 
 def _erro_imagem(criada: bool):
@@ -599,6 +637,8 @@ class QuestionBankView(APIView):
             with transaction.atomic():
                 question = serializer.save(created_by=request.user)
                 _salvar_imagem(question, request)
+        except ImagemInvalida as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except OSError:
             return _erro_imagem(criada=False)
         return Response(QuestionSerializer(question).data, status=status.HTTP_201_CREATED)
@@ -643,6 +683,8 @@ class QuestionDetailView(APIView):
             with transaction.atomic():
                 serializer.save(updated_by=request.user)
                 _salvar_imagem(q, request)
+        except ImagemInvalida as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except OSError:
             return _erro_imagem(criada=True)
         return Response(QuestionSerializer(serializer.instance).data)
@@ -1334,6 +1376,8 @@ class ParticipationFinishView(APIView):
                 'selected_option_text':  ua.selected_option.text      if ua and ua.selected_option   else None,
                 'correct_option_id':     str(correct_opt.id)          if correct_opt                 else None,
                 'correct_option_text':   correct_opt.text              if correct_opt                 else None,
+                'selected_option_image': _url_imagem(ua.selected_option) if ua and ua.selected_option else None,
+                'correct_option_image':  _url_imagem(correct_opt)        if correct_opt                 else None,
                 'is_correct':            ua.is_correct                 if ua                          else False,
                 'answered':              ua is not None,
             })
@@ -1416,7 +1460,12 @@ class ParticipationGabaritoView(APIView):
                 'correct_option_text':  correct_opt.text              if correct_opt                 else None,
                 'is_correct':           ua.is_correct                 if ua                          else False,
                 'answered':             ua is not None,
-                'all_options':          [{'id': str(o.id), 'text': o.text, 'is_correct': o.is_correct} for o in opts],
+                'selected_option_image': _url_imagem(ua.selected_option) if ua and ua.selected_option else None,
+                'correct_option_image': _url_imagem(correct_opt) if correct_opt else None,
+                'all_options':          [
+                    {'id': str(o.id), 'text': o.text, 'image': _url_imagem(o), 'is_correct': o.is_correct}
+                    for o in opts
+                ],
             })
 
         quiz = participation.quiz

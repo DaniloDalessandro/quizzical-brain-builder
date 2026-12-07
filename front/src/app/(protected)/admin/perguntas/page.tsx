@@ -59,8 +59,18 @@ import { CreateQuestionWithAiDialog } from '@/components/quiz/CreateQuestionWith
 /*  Types                                                       */
 /* ═══════════════════════════════════════════════════════════ */
 
-interface OptionItem  { id?: string; text: string; is_correct: boolean; order_index: number; }
-interface OptionForm  { text: string; is_correct: boolean; }
+interface OptionItem  { id?: string; text: string; image?: string | null; is_correct: boolean; order_index: number; }
+interface OptionForm  {
+  id?:      string;
+  text:     string;
+  is_correct: boolean;
+  image?:   string | null;   // figura já salva
+  file?:    File | null;     // figura nova escolhida
+  preview?: string | null;
+  remover?: boolean;         // tirar a figura já salva
+}
+
+const opcaoTemFigura = (o: OptionForm) => !!o.file || (!!o.image && !o.remover);
 interface TagItem     { id: string; name: string; color: string; }
 interface NatureItem  { id: string; name: string; is_active: boolean; }
 interface DisciplineItem { id: string; name: string; }
@@ -144,6 +154,7 @@ export default function QuestionsAdminPage() {
   const [fOptions,   setFOptions]   = useState<OptionForm[]>(buildOptions('multiple_choice'));
   const [fErrors,    setFErrors]    = useState<Record<string, string>>({});
   const [fImageFile, setFImageFile] = useState<File | null>(null);
+  const [fRemoverImagem, setFRemoverImagem] = useState(false);
   const [fImagePreview, setFImagePreview] = useState<string | null>(null);
 
   /* ── Nova Banca ── */
@@ -230,7 +241,7 @@ export default function QuestionsAdminPage() {
     setFText(''); setFType('multiple_choice'); setFIsActive(true);
     setFNatureId(''); setFDiscId(''); setFBancaId(''); setFTagIds([]);
     setFOptions(buildOptions('multiple_choice')); setFErrors({});
-    setFImageFile(null); setFImagePreview(null);
+    setFImageFile(null); setFImagePreview(null); setFRemoverImagem(false);
   };
 
   const openCreate = useCallback(() => {
@@ -248,12 +259,13 @@ export default function QuestionsAdminPage() {
     setFTagIds(q.tags.map(t => t.id));
     setFOptions(
       q.options.length > 0
-        ? q.options.map(o => ({ text: o.text, is_correct: o.is_correct }))
+        ? q.options.map(o => ({ id: o.id, text: o.text, is_correct: o.is_correct, image: o.image ?? null }))
         : buildOptions(q.type),
     );
     setFErrors({});
     setFImageFile(null);
     setFImagePreview(null);
+    setFRemoverImagem(false);
     setSheetOpen(true);
   }, []);
 
@@ -269,6 +281,9 @@ export default function QuestionsAdminPage() {
   const setCorrect    = (idx: number) => setFOptions(p => p.map((o, i) => ({ ...o, is_correct: i === idx })));
   const updateOptText = (idx: number, text: string) => setFOptions(p => p.map((o, i) => i === idx ? { ...o, text } : o));
   const addOption     = () => { if (fOptions.length < 6) setFOptions(p => [...p, { text: '', is_correct: false }]); };
+  const setOptFile    = (idx: number, file: File | null) => setFOptions(p => p.map((o, i) => i === idx
+    ? { ...o, file, preview: file ? URL.createObjectURL(file) : null, remover: file ? o.remover : true }
+    : o));
   const removeOption  = (idx: number) => {
     if (fOptions.length <= 2) return;
     const next = fOptions.filter((_, i) => i !== idx);
@@ -314,8 +329,8 @@ export default function QuestionsAdminPage() {
     if (!fNatureId)    errs.nature     = 'Selecione o tipo.';
     if (!fDiscId)      errs.discipline = 'Selecione a disciplina.';
     if (!fBancaId)     errs.banca      = 'Selecione a banca.';
-    const filledOpts = fOptions.filter(o => o.text.trim());
-    if (filledOpts.length < 2)             errs.options = 'Preencha pelo menos 2 opções.';
+    const filledOpts = fOptions.filter(o => o.text.trim() || opcaoTemFigura(o));
+    if (filledOpts.length < 2)             errs.options = 'Preencha pelo menos 2 opções (texto ou imagem).';
     if (!fOptions.some(o => o.is_correct)) errs.options = 'Marque ao menos uma opção como correta.';
     setFErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -328,10 +343,16 @@ export default function QuestionsAdminPage() {
         is_active: fIsActive,
         nature:    fNatureId,
         tags:      fTagIds,
-        options:   fOptions
-          .filter(o => o.text.trim())
-          .map((o, i) => ({ text: o.text.trim(), is_correct: o.is_correct, order_index: i })),
+        options:   filledOpts.map((o, i) => ({
+          ...(o.id ? { id: o.id } : {}),
+          text:           o.text.trim(),
+          is_correct:     o.is_correct,
+          order_index:    i,
+          tem_imagem:     opcaoTemFigura(o),
+          remover_imagem: !!o.remover && !o.file,
+        })),
       };
+      if (editing && fRemoverImagem && !fImageFile) body.remover_imagem = true;
       body.discipline = fDiscId;
       body.banca = fBancaId;
 
@@ -348,9 +369,14 @@ export default function QuestionsAdminPage() {
       }
       const saved: Question = await res.json();
 
-      if (fImageFile) {
+      const opcoesSalvas = [...(saved.options ?? [])].sort((a, b) => a.order_index - b.order_index);
+      const figurasNovas = filledOpts
+        .map((o, i) => ({ file: o.file, id: opcoesSalvas[i]?.id }))
+        .filter((f): f is { file: File; id: string } => !!f.file && !!f.id);
+      if (fImageFile || figurasNovas.length > 0) {
         const fd = new FormData();
-        fd.append('image', fImageFile);
+        if (fImageFile) fd.append('image', fImageFile);
+        figurasNovas.forEach(f => fd.append(`option_image_${f.id}`, f.file));
         const resImg = await fetch(`${API}/simulados/questions/${saved.id}/`, {
           method: 'PATCH', credentials: 'include',
           body: fd,
@@ -875,14 +901,18 @@ export default function QuestionsAdminPage() {
                     Imagem <span className="text-xs text-muted-foreground font-normal">(opcional)</span>
                   </Label>
                   {(() => {
-                    const preview = fImagePreview || (editing?.image ?? null);
+                    const preview = fImagePreview || (fRemoverImagem ? null : (editing?.image ?? null));
                     return preview ? (
                       <div className="relative rounded-lg border overflow-hidden">
                         <img src={preview} alt="Preview" className="w-full object-contain max-h-48" />
-                        {fImageFile && (
+                        {(fImageFile || editing?.image) && (
                           <button
                             type="button"
-                            onClick={() => { setFImageFile(null); setFImagePreview(null); }}
+                            title="Remover imagem"
+                            onClick={() => {
+                              if (fImageFile) { setFImageFile(null); setFImagePreview(null); }
+                              else setFRemoverImagem(true);
+                            }}
                             className="absolute top-2 right-2 p-1 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
                           >
                             <X className="h-3.5 w-3.5" />
@@ -924,7 +954,7 @@ export default function QuestionsAdminPage() {
                   <div className="flex items-center justify-between">
                     <Label>Alternativas {!viewMode && <span className="text-destructive">*</span>}</Label>
                     {!viewMode && (
-                      <span className="text-xs text-muted-foreground">Clique no círculo para marcar a correta</span>
+                      <span className="text-xs text-muted-foreground">Clique no círculo para marcar a correta. A imagem da opção é opcional.</span>
                     )}
                   </div>
                   <div className="space-y-2">
@@ -949,6 +979,46 @@ export default function QuestionsAdminPage() {
                           disabled={viewMode}
                           className={`flex-1 h-9 ${fErrors.options && !viewMode ? 'border-destructive' : ''}`}
                         />
+                        {(() => {
+                          const o = opt as OptionForm;
+                          const src = viewMode
+                            ? ((opt as OptionItem).image ?? null)
+                            : (o.preview || (o.remover ? null : (o.image ?? null)));
+                          return (
+                            <>
+                              {src && (
+                                <div className="relative shrink-0">
+                                  <a href={src} target="_blank" rel="noreferrer">
+                                    <img src={src} alt={`Imagem da opção ${idx + 1}`} className="h-9 w-12 rounded border object-contain bg-white" />
+                                  </a>
+                                  {!viewMode && (
+                                    <button
+                                      type="button"
+                                      title="Remover imagem da opção"
+                                      onClick={() => setOptFile(idx, null)}
+                                      className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-black/60 text-white hover:bg-black/80"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              {!viewMode && (
+                                <label
+                                  title={src ? 'Trocar imagem da opção' : 'Adicionar imagem à opção'}
+                                  className="shrink-0 p-1.5 rounded-md border border-border cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                >
+                                  <ImageIcon className="h-4 w-4" />
+                                  <input type="file" accept="image/*" className="hidden" onChange={e => {
+                                    const file = e.target.files?.[0];
+                                    if (file) setOptFile(idx, file);
+                                    e.target.value = '';
+                                  }} />
+                                </label>
+                              )}
+                            </>
+                          );
+                        })()}
                         {!viewMode && fOptions.length > 2 && (
                           <button
                             type="button"

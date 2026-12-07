@@ -17,10 +17,11 @@ class TestOptionSerializer:
         assert data["is_correct"] is True
         assert data["order_index"] == 0
 
-    def test_required_fields(self):
-        s = OptionSerializer(data={})
-        assert not s.is_valid()
-        assert "text" in s.errors
+    def test_texto_pode_ficar_vazio(self):
+        # Alternativa só com figura: texto vazio é aceito (a regra "texto ou
+        # imagem" fica em QuestionCreateSerializer.validate_options).
+        s = OptionSerializer(data={"text": ""})
+        assert s.is_valid(), s.errors
 
 
 @pytest.mark.django_db
