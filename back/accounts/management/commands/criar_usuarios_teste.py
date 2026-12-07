@@ -1,4 +1,4 @@
-"""Cria (ou atualiza) as contas fixas de teste da HML: 2 gratuitas e 2 pagas.
+"""Cria (ou atualiza) as contas fixas de teste da HML: 2 gratuitas, 2 pagas e 1 admin.
 
 Só roda em homologação (SENTRY_ENVIRONMENT=homologation). A senha vem do secret
 HML_TEST_USERS_PASSWORD. Sem ele, as contas recebem uma senha aleatória (ninguém
@@ -26,11 +26,14 @@ CONTAS = [
     (f'teste.pago1@{DOMINIO}',   'Teste', 'Pago 1',   True),
     (f'teste.pago2@{DOMINIO}',   'Teste', 'Pago 2',   True),
 ]
+# Admin de teste: cadastros do painel (disciplinas, questões com imagem) em HML.
+# Mesmo domínio: o login dessas contas só é aceito na HML.
+ADMIN = (f'teste.admin@{DOMINIO}', 'Teste', 'Admin')
 NOTA_ASSINATURA = 'Conta de teste da HML (criar_usuarios_teste)'
 
 
 class Command(BaseCommand):
-    help = 'Cria/atualiza 2 contas gratuitas e 2 pagas de teste (somente HML).'
+    help = 'Cria/atualiza 2 contas gratuitas, 2 pagas e 1 admin de teste (somente HML).'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -58,8 +61,16 @@ class Command(BaseCommand):
         for email, nome, sobrenome, paga in CONTAS:
             with transaction.atomic():
                 self._garantir(email, nome, sobrenome, paga, senha)
+        with transaction.atomic():
+            email, nome, sobrenome = ADMIN
+            user = self._garantir(email, nome, sobrenome, False, senha, mostrar=False)
+            UserRole.objects.get_or_create(
+                user=user, role=UserRole.ROLE_ADMIN,
+                defaults={'created_by': user, 'updated_by': user},
+            )
+            self.stdout.write(f'Admin de teste: {email}')
 
-    def _garantir(self, email, nome, sobrenome, paga, senha):
+    def _garantir(self, email, nome, sobrenome, paga, senha, mostrar=True):
         user = User.objects.filter(email__iexact=email).first()
         criada = user is None
         if criada:
@@ -93,5 +104,7 @@ class Command(BaseCommand):
             # Conta gratuita volta a ser gratuita mesmo se alguém assinou num teste.
             ativas.update(status=Subscription.STATUS_CANCELLED)
 
-        plano = 'paga' if paga else 'gratuita'
-        self.stdout.write(f'{"Criada" if criada else "Atualizada"}: {email} ({plano})')
+        if mostrar:
+            plano = 'paga' if paga else 'gratuita'
+            self.stdout.write(f'{"Criada" if criada else "Atualizada"}: {email} ({plano})')
+        return user
