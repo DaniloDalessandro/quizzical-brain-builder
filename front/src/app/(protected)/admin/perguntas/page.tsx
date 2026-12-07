@@ -90,6 +90,10 @@ interface Question {
 
 import { API } from '@/lib/api';
 
+function normalizar(texto: string | null | undefined): string {
+  return (texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function buildOptions(type: 'multiple_choice' | 'true_false'): OptionForm[] {
   if (type === 'true_false') return [
     { text: 'Verdadeiro', is_correct: true  },
@@ -211,6 +215,7 @@ export default function QuestionsAdminPage() {
   /* ─── Filtered data ──────────────────────────────────────── */
 
   const filteredData = useMemo(() => data.filter(q => {
+    if (columnFilters.text && !normalizar(q.text).includes(normalizar(columnFilters.text))) return false;
     if (columnFilters.type            && q.type !== columnFilters.type)                         return false;
     if (columnFilters.nature_name     && q.nature_id !== columnFilters.nature_name)             return false;
     if (columnFilters.discipline_name && q.discipline_id !== columnFilters.discipline_name)     return false;
