@@ -1,4 +1,4 @@
-"""Cria (ou atualiza) as contas fixas de teste da HML: 2 gratuitas e 2 pagas.
+"""Cria (ou atualiza) as contas fixas de teste da HML: 2 gratuitas, 2 pagas e 1 admin.
 
 Só roda em homologação (SENTRY_ENVIRONMENT=homologation). A senha vem do secret
 HML_TEST_USERS_PASSWORD. Sem ele, as contas recebem uma senha aleatória (ninguém
@@ -20,17 +20,21 @@ from accounts.models import Profile, Subscription, User, UserRole
 
 DOMINIO = DOMINIO_CONTAS_TESTE
 CONTAS = [
-    # (e-mail,                         nome,     sobrenome,  paga)
-    (f'teste.gratis1@{DOMINIO}', 'Teste', 'Gratis 1', False),
-    (f'teste.gratis2@{DOMINIO}', 'Teste', 'Gratis 2', False),
-    (f'teste.pago1@{DOMINIO}',   'Teste', 'Pago 1',   True),
-    (f'teste.pago2@{DOMINIO}',   'Teste', 'Pago 2',   True),
+    # (e-mail,                         nome,     sobrenome,  paga,  admin)
+    (f'teste.gratis1@{DOMINIO}', 'Teste', 'Gratis 1', False, False),
+    (f'teste.gratis2@{DOMINIO}', 'Teste', 'Gratis 2', False, False),
+    (f'teste.pago1@{DOMINIO}',   'Teste', 'Pago 1',   True,  False),
+    (f'teste.pago2@{DOMINIO}',   'Teste', 'Pago 2',   True,  False),
+    # Admin de teste: valida em HML as telas de administração (cadastro de
+    # disciplinas, questões com imagem). Mesmas travas das outras: só existe
+    # e só entra em HML.
+    (f'teste.admin@{DOMINIO}',   'Teste', 'Admin',    True,  True),
 ]
 NOTA_ASSINATURA = 'Conta de teste da HML (criar_usuarios_teste)'
 
 
 class Command(BaseCommand):
-    help = 'Cria/atualiza 2 contas gratuitas e 2 pagas de teste (somente HML).'
+    help = 'Cria/atualiza 2 contas gratuitas, 2 pagas e 1 admin de teste (somente HML).'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -55,11 +59,11 @@ class Command(BaseCommand):
                 'HML_TEST_USERS_PASSWORD não definido: contas de teste com senha aleatória (sem login).'
             ))
 
-        for email, nome, sobrenome, paga in CONTAS:
+        for email, nome, sobrenome, paga, admin in CONTAS:
             with transaction.atomic():
-                self._garantir(email, nome, sobrenome, paga, senha)
+                self._garantir(email, nome, sobrenome, paga, senha, admin)
 
-    def _garantir(self, email, nome, sobrenome, paga, senha):
+    def _garantir(self, email, nome, sobrenome, paga, senha, admin=False):
         user = User.objects.filter(email__iexact=email).first()
         criada = user is None
         if criada:
@@ -80,6 +84,11 @@ class Command(BaseCommand):
             user=user, role=UserRole.ROLE_PARTICIPANT,
             defaults={'created_by': user, 'updated_by': user},
         )
+        if admin:
+            UserRole.objects.get_or_create(
+                user=user, role=UserRole.ROLE_ADMIN,
+                defaults={'created_by': user, 'updated_by': user},
+            )
 
         agora = timezone.now()
         ativas = user.subscriptions.filter(status=Subscription.STATUS_ACTIVE, ends_at__gt=agora)
@@ -93,5 +102,5 @@ class Command(BaseCommand):
             # Conta gratuita volta a ser gratuita mesmo se alguém assinou num teste.
             ativas.update(status=Subscription.STATUS_CANCELLED)
 
-        plano = 'paga' if paga else 'gratuita'
+        plano = ('admin, ' if admin else '') + ('paga' if paga else 'gratuita')
         self.stdout.write(f'{"Criada" if criada else "Atualizada"}: {email} ({plano})')

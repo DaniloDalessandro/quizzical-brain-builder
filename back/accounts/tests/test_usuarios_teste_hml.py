@@ -1,4 +1,4 @@
-"""Comando criar_usuarios_teste: 2 contas gratuitas e 2 pagas, só em HML."""
+"""Comando criar_usuarios_teste: 2 contas gratuitas, 2 pagas e 1 admin, só em HML."""
 import pytest
 from django.core.management import CommandError, call_command
 
@@ -21,15 +21,30 @@ def _contas():
 
 
 @pytest.mark.django_db
-def test_cria_duas_gratuitas_e_duas_pagas(hml):
+def test_cria_duas_gratuitas_duas_pagas_e_um_admin(hml):
     call_command('criar_usuarios_teste')
     contas = {u.email.split('@')[0]: u for u in _contas()}
-    assert set(contas) == {'teste.gratis1', 'teste.gratis2', 'teste.pago1', 'teste.pago2'}
+    assert set(contas) == {'teste.gratis1', 'teste.gratis2', 'teste.pago1', 'teste.pago2', 'teste.admin'}
     for nome, user in contas.items():
         assert user.check_password('SenhaDeTesteHml#1')
         assert user.roles.filter(role='participant').exists()
         assert user.profile.cpf is None
-        assert user.can_access_simulados == nome.startswith('teste.pago')
+        assert user.can_access_simulados == (nome.startswith('teste.pago') or nome == 'teste.admin')
+        assert user.roles.filter(role='admin').exists() == (nome == 'teste.admin')
+        assert not user.is_superuser and not user.is_staff
+
+
+@pytest.mark.django_db
+def test_admin_de_teste_tem_permissoes_de_admin(hml):
+    from accounts.models import Permission, RolePermission
+    from accounts.permissions import user_has_perm
+    perm, _ = Permission.objects.get_or_create(codename='manage_catalog', defaults={'name': 'manage_catalog', 'description': ''})
+    RolePermission.objects.get_or_create(role='admin', permission=perm)
+    call_command('criar_usuarios_teste')
+    admin = User.objects.get(email='teste.admin@hml.nexusimulator.com')
+    pago = User.objects.get(email='teste.pago1@hml.nexusimulator.com')
+    assert user_has_perm(admin, 'manage_catalog')
+    assert not user_has_perm(pago, 'manage_catalog')
 
 
 @pytest.mark.django_db
@@ -37,7 +52,7 @@ def test_idempotente_e_atualiza_senha(hml, monkeypatch):
     call_command('criar_usuarios_teste')
     monkeypatch.setenv('HML_TEST_USERS_PASSWORD', 'OutraSenha#2')
     call_command('criar_usuarios_teste')
-    assert _contas().count() == 4
+    assert _contas().count() == 5
     assert Subscription.objects.filter(user__email__startswith='teste.pago', status='active').count() == 2
     assert all(u.check_password('OutraSenha#2') for u in _contas())
 
@@ -71,7 +86,7 @@ def test_sem_secret_senha_aleatoria(monkeypatch):
     call_command('criar_usuarios_teste')
     monkeypatch.delenv('HML_TEST_USERS_PASSWORD', raising=False)
     call_command('criar_usuarios_teste')
-    assert _contas().count() == 4
+    assert _contas().count() == 5
     assert not any(u.check_password('SenhaAntiga#1') for u in _contas())
     assert all(u.has_usable_password() for u in _contas())
 
