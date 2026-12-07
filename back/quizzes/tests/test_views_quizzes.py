@@ -393,3 +393,12 @@ def test_editar_simulado_sem_cargo_e_orgao(creator_client):
     assert res.status_code == 200, res.content
     quiz.refresh_from_db()
     assert quiz.title == "Novo título" and quiz.cargo == '' and quiz.orgao == ''
+
+
+@pytest.mark.django_db
+def test_admin_cria_simulado_sem_plano():
+    """Admin pode tudo: a trava de plano gratuito não vale para o papel admin."""
+    admin = AdminUserFactory()
+    assert not admin.has_active_subscription
+    assert admin.can_access_simulados
+    assert not ParticipantUserFactory().can_access_simulados

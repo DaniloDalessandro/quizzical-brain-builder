@@ -312,6 +312,9 @@ class User(AbstractUser):
         """
         if self.is_superuser:
             return True
+        # Admin pode tudo, sem plano (decisão do Danilo, 07/12/2026).
+        if self.roles.filter(role='admin').exists():  # type: ignore[attr-defined]
+            return True
         return self.has_active_subscription
 
 
