@@ -37,6 +37,10 @@ RUN addgroup --system --gid 1001 django && \
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=django:django . .
 
+# media/ fica fora da imagem (.dockerignore): sem esta pasta o volume de mídia
+# era montado como root e o upload de imagem falhava (PermissionError → HTTP 500).
+RUN mkdir -p /app/media && chown django:django /app/media
+
 USER django
 
 EXPOSE 8000

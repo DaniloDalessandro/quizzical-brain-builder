@@ -2,6 +2,7 @@ import logging
 import random
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q, Sum
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -530,6 +531,20 @@ class QuizLocalityDetailView(APIView):
 
 # ─── Banco de questões ────────────────────────────────────────────────────────
 
+def _salvar_imagem(question, request) -> None:
+    if request.FILES.get('image'):
+        question.image = request.FILES['image']
+        question.save(update_fields=['image'])
+
+
+def _erro_imagem(criada: bool):
+    logger.exception('question_image_save_failed')
+    detalhe = ('Não foi possível salvar a imagem no servidor. A questão não foi alterada.'
+               if criada else
+               'Não foi possível salvar a imagem no servidor. A questão não foi criada.')
+    return Response({'detail': detalhe}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
 class QuestionBankView(APIView):
     """
     GET  /api/simulados/questions/
@@ -575,10 +590,14 @@ class QuestionBankView(APIView):
         serializer = QuestionCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        question = serializer.save(created_by=request.user)
-        if request.FILES.get('image'):
-            question.image = request.FILES['image']
-            question.save(update_fields=['image'])
+        # Tudo ou nada: antes a pergunta e as alternativas ficavam gravadas
+        # mesmo quando o arquivo da imagem não era salvo (ENEM 2025, Q136/Q140).
+        try:
+            with transaction.atomic():
+                question = serializer.save(created_by=request.user)
+                _salvar_imagem(question, request)
+        except OSError:
+            return _erro_imagem(criada=False)
         return Response(QuestionSerializer(question).data, status=status.HTTP_201_CREATED)
 
 
@@ -617,10 +636,12 @@ class QuestionDetailView(APIView):
         serializer = QuestionCreateSerializer(q, data=request.data, partial=True)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save(updated_by=request.user)
-        if request.FILES.get('image'):
-            q.image = request.FILES['image']
-            q.save(update_fields=['image'])
+        try:
+            with transaction.atomic():
+                serializer.save(updated_by=request.user)
+                _salvar_imagem(q, request)
+        except OSError:
+            return _erro_imagem(criada=True)
         return Response(QuestionSerializer(serializer.instance).data)
 
     def delete(self, request, question_id):

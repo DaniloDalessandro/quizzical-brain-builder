@@ -351,10 +351,20 @@ export default function QuestionsAdminPage() {
       if (fImageFile) {
         const fd = new FormData();
         fd.append('image', fImageFile);
-        await fetch(`${API}/simulados/questions/${saved.id}/`, {
+        const resImg = await fetch(`${API}/simulados/questions/${saved.id}/`, {
           method: 'PATCH', credentials: 'include',
           body: fd,
         });
+        if (!resImg.ok) {
+          // A pergunta foi salva, mas a imagem não: não mostra "sucesso".
+          // Mantém o formulário aberto em modo edição para reenviar a imagem.
+          const errImg = await resImg.json().catch(() => ({}));
+          setEditing(saved);
+          fetchData();
+          throw new Error(
+            `A pergunta foi salva, mas a imagem não foi enviada: ${errImg.detail ?? errImg.image?.[0] ?? `erro ${resImg.status}`}. Tente enviar a imagem de novo.`,
+          );
+        }
       }
 
       toast(editing ? 'Pergunta atualizada' : 'Pergunta criada');
