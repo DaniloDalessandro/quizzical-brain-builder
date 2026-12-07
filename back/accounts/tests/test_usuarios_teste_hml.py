@@ -17,7 +17,9 @@ def hml(monkeypatch):
 
 
 def _contas():
-    return User.objects.filter(email__endswith='@hml.nexusimulator.com').order_by('email')
+    """Contas de participante (o admin de teste é conferido à parte)."""
+    return (User.objects.filter(email__endswith='@hml.nexusimulator.com')
+            .exclude(email__startswith='teste.admin@').order_by('email'))
 
 
 @pytest.mark.django_db
@@ -124,3 +126,22 @@ def test_create_admin_sem_senha_no_ambiente_nao_cria(monkeypatch):
     monkeypatch.setenv('ADMIN_EMAIL', 'admin.sem.senha@exemplo.com')
     call_command('create_admin')
     assert not User.objects.filter(email='admin.sem.senha@exemplo.com').exists()
+
+
+@pytest.mark.django_db
+def test_admin_de_teste(hml):
+    call_command('criar_usuarios_teste')
+    call_command('criar_usuarios_teste')  # idempotente
+    admin = User.objects.get(email='teste.admin@hml.nexusimulator.com')
+    assert admin.check_password('SenhaDeTesteHml#1')
+    assert admin.roles.filter(role='admin').count() == 1
+    assert not admin.is_superuser
+    assert _login('teste.admin@hml.nexusimulator.com', 'SenhaDeTesteHml#1').status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_de_teste_nao_entra_em_producao(hml, monkeypatch, settings):
+    call_command('criar_usuarios_teste')
+    monkeypatch.setenv('SENTRY_ENVIRONMENT', 'production')
+    settings.FRONTEND_URL = 'https://nexusimulator.com'
+    assert _login('teste.admin@hml.nexusimulator.com', 'SenhaDeTesteHml#1').status_code == 400
