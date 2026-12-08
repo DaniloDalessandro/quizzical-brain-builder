@@ -41,7 +41,7 @@ interface QuizInfo {
   regras_edital?: { num_alternativas?: number; duracao_minutos?: number | null; pontuacao_minima?: number | null; regras_eliminatorias?: string[] } | null;
 }
 
-interface QuizOption  { id: string; text: string; order_index: number }
+interface QuizOption  { id: string; text: string; image?: string | null; order_index: number }
 interface QuizQuestion { id: string; text: string; image: string | null; type: string; points: number; order_index: number; options: QuizOption[]; banca_name: string | null; banca_sigla: string | null }
 
 interface AnswerDetail {
@@ -1078,6 +1078,14 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
                           isSelected ? 'text-foreground font-medium' : 'text-foreground/80',
                         )}>
                           {opt.text}
+                          {opt.image && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={opt.image}
+                              alt={`Imagem da alternativa ${OPTION_LABELS[optIdx] ?? optIdx + 1}`}
+                              className={cn('block max-h-48 max-w-full rounded-md border bg-white object-contain', opt.text && 'mt-2')}
+                            />
+                          )}
                         </span>
                         {isSelected && (
                           <CheckCircle2 className="h-5 w-5 text-primary shrink-0 mt-0.5" />

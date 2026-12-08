@@ -17,6 +17,7 @@ import {
 interface QuestionOption {
   id:         string;
   text:       string;
+  image?:     string | null;
   is_correct: boolean;
 }
 
@@ -386,7 +387,17 @@ export default function GabaritoPage({
                 return (
                   <div key={opt.id} style={{ ...optionRow, border: `2px solid ${border}`, background: bg }}>
                     <span style={{ ...optionLetter, background: letterBg, color: letterColor }}>{letter}</span>
-                    <p style={{ ...optionText, color: textColor, fontWeight: weight }}>{opt.text}</p>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {opt.text && <p style={{ ...optionText, color: textColor, fontWeight: weight }}>{opt.text}</p>}
+                      {opt.image && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={opt.image}
+                          alt={`Imagem da alternativa ${letter}`}
+                          style={{ display: 'block', maxWidth: '100%', maxHeight: 200, marginTop: opt.text ? 8 : 0, objectFit: 'contain', background: '#fff', borderRadius: 6 }}
+                        />
+                      )}
+                    </div>
                     {icon}
                   </div>
                 );

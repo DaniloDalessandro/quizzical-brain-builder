@@ -368,6 +368,7 @@ const s = StyleSheet.create({
 export interface SimuladoOption {
   id: string;
   text: string;
+  image?: string | null;
   is_correct: boolean;
   order_index: number;
 }
@@ -559,7 +560,10 @@ function QuestionBlock({ q, index }: { q: SimuladoQuestion; index: number }) {
           <View style={s.optionLetterBox}>
             <Text style={s.optionLetterText}>{LETTERS[i] ?? String(i + 1)}</Text>
           </View>
-          <Text style={s.optionText}>{opt.text}</Text>
+          <View style={{ flex: 1 }}>
+            {opt.text ? <Text style={s.optionText}>{opt.text}</Text> : null}
+            {opt.image ? <Image style={{ maxHeight: 110, maxWidth: 220, objectFit: 'contain', marginTop: opt.text ? 3 : 0 }} src={opt.image} /> : null}
+          </View>
         </View>
       ))}
     </View>
@@ -705,7 +709,14 @@ export async function downloadSimuladoPDF(
       if (dataUri) (q as SimuladoQuestion).image = dataUri;
       else (q as SimuladoQuestion).image = null;
     });
-  await Promise.all(imageJobs);
+  const optionImageJobs = data.questions.flatMap((q) =>
+    q.options
+      .filter((o) => o.image)
+      .map(async (o) => {
+        o.image = (await fetchImageAsDataUri(o.image as string)) ?? null;
+      }),
+  );
+  await Promise.all([...imageJobs, ...optionImageJobs]);
 
   const blob = await pdf(<SimuladoDocument data={data} />).toBlob();
   const url = URL.createObjectURL(blob);

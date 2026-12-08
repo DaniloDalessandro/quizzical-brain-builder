@@ -138,7 +138,7 @@ class TestTipoDoSimulado:
         QuizNature.objects.create(name='Programação')
         nature = A.AssemblerAgent._get_or_create_nature(
             'Edital de Abertura nº 01/2026 Prefeitura Municipal de São Miguel do Araguaia')
-        assert nature.name == 'Concurso Público'
+        assert nature.name == 'CONCURSO PÚBLICO'
 
     def test_usa_tipo_cadastrado_que_combina(self):
         from quizzes.models import QuizNature

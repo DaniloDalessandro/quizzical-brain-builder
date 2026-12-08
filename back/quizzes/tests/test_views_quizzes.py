@@ -85,8 +85,22 @@ class TestQuizListCreate:
             "visibility": "public",
             "nature": str(nature.pk),
             "is_indeterminate": True,
+            "cargo": "Analista Judiciário",
+            "orgao": "TRT 1ª Região",
             "disciplines": [{"discipline_id": str(disc.pk), "question_count": 1}],
         }
+
+    def test_criar_sem_cargo_e_orgao_da_400(self, creator_client):
+        c, _ = creator_client
+        nature = QuizNatureFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc)
+        dados = self._quiz_data(nature, disc)
+        dados.pop("cargo")
+        dados["orgao"] = "  "
+        res = c.post(self.url, dados, format="json")
+        assert res.status_code == 400
+        assert res.data["cargo"] == ["Informe o cargo."] and res.data["orgao"] == ["Informe o órgão."]
 
     def test_creator_can_create_quiz(self, creator_client):
         c, user = creator_client
@@ -95,7 +109,9 @@ class TestQuizListCreate:
         QuestionFactory(nature=nature, discipline=disc)
         res = c.post(self.url, self._quiz_data(nature, disc), format="json")
         assert res.status_code == 201
-        assert Quiz.objects.filter(title="Meu Simulado").exists()
+        quiz = Quiz.objects.get(title="MEU SIMULADO")
+        assert quiz.cargo == "ANALISTA JUDICIÁRIO"
+        assert quiz.orgao == "TRT 1ª REGIÃO"  # antes o órgão era descartado
 
     def test_participant_cannot_create_quiz(self, participant_client):
         c, _ = participant_client
@@ -109,7 +125,7 @@ class TestQuizListCreate:
         QuestionFactory(nature=nature, discipline=disc)
         res = c.post(self.url, self._quiz_data(nature, disc, "Creator Quiz"), format="json")
         if res.status_code == 201:
-            quiz = Quiz.objects.get(title="Creator Quiz")
+            quiz = Quiz.objects.get(title="CREATOR QUIZ")
             assert quiz.creator == user
 
     def test_list_only_active(self, participant_client):
@@ -137,7 +153,7 @@ class TestQuizDetail:
         res = c.patch(self._url(quiz.pk), {"title": "Updated Title"}, format="json")
         assert res.status_code == 200
         quiz.refresh_from_db()
-        assert quiz.title == "Updated Title"
+        assert quiz.title == "UPDATED TITLE"
 
     def test_creator_can_update_own_quiz(self, creator_client):
         c, user = creator_client
@@ -223,7 +239,7 @@ class TestVitrineHome:
     url = "/api/simulados/?disponiveis=1"
 
     def _titles(self, client):
-        return {q["title"] for q in client.get(self.url).json()}
+        return {q["title"].capitalize() for q in client.get(self.url).json()}
 
     def test_esconde_encerrados_rascunhos_e_privados(self, admin_client):
         client, _ = admin_client
@@ -245,7 +261,7 @@ class TestVitrineHome:
     def test_listagem_normal_nao_muda(self, admin_client):
         client, _ = admin_client
         QuizFactory(title="Encerrado", status="published", end_date=timezone.now() - timedelta(days=1))
-        assert "Encerrado" in {q["title"] for q in client.get("/api/simulados/").json()}
+        assert "ENCERRADO" in {q["title"] for q in client.get("/api/simulados/").json()}
 
 
 @pytest.mark.django_db
@@ -292,3 +308,114 @@ class TestRankingDesempateCadastro:
         self._participar(quiz, novo, 3, agora)
         ranking = c.get(f"/api/simulados/{quiz.pk}/ranking/").json()["ranking"]
         assert [r["user_id"] for r in ranking] == [str(novo.pk), str(antigo.pk)]
+
+
+@pytest.mark.django_db
+class TestQuizValidate:
+    """POST /api/simulados/validate/ (passo Revisão de /simulados/criar)."""
+
+    def test_valida_disponibilidade_por_banca(self, admin_client):
+        from .factories import BancaFactory
+        client, _ = admin_client
+        nature = QuizNatureFactory()
+        banca = BancaFactory()
+        outra = BancaFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc, banca=banca)
+        QuestionFactory(nature=nature, discipline=disc, banca=None)
+        QuestionFactory(nature=nature, discipline=disc, banca=outra)
+
+        resp = client.post("/api/simulados/validate/", {
+            "nature": str(nature.pk),
+            "banca": str(banca.pk),
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 2}],
+        }, format="json")
+
+        assert resp.status_code == 200, resp.content
+        assert resp.data["valid"] is True
+        assert resp.data["disciplines"][0]["available"] == 2
+
+    def test_falta_questao_retorna_invalido(self, admin_client):
+        from .factories import BancaFactory
+        client, _ = admin_client
+        nature = QuizNatureFactory()
+        banca = BancaFactory()
+        disc = DisciplineFactory()
+        QuestionFactory(nature=nature, discipline=disc, banca=banca)
+
+        resp = client.post("/api/simulados/validate/", {
+            "nature": str(nature.pk),
+            "banca": str(banca.pk),
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 5}],
+        }, format="json")
+
+        assert resp.status_code == 200, resp.content
+        assert resp.data["valid"] is False
+
+
+@pytest.mark.django_db
+class TestDonoGereProprioSimulado:
+    """Aluno pago com o papel padrão (add/change, sem delete/publish) gere o que criou."""
+
+    @pytest.fixture
+    def aluno(self):
+        user = ParticipantUserFactory()
+        for perm in ("view_simulado", "add_simulado", "change_simulado"):
+            _grant_perm(user, perm)
+        c = APIClient()
+        c.force_authenticate(user=user)
+        return c, user
+
+    def _url(self, quiz_id):
+        return f"/api/simulados/{quiz_id}/"
+
+    def test_edita_simulado_publicado_reenviando_status(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user, status="published")
+        res = c.patch(self._url(quiz.pk), {"title": "Novo", "status": "published"}, format="json")
+        assert res.status_code == 200, res.content
+
+    def test_publica_o_proprio_rascunho(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user, status="draft")
+        res = c.patch(self._url(quiz.pk), {"status": "published"}, format="json")
+        assert res.status_code == 200, res.content
+
+    def test_exclui_o_proprio(self, aluno):
+        c, user = aluno
+        quiz = QuizFactory(creator=user)
+        res = c.delete(self._url(quiz.pk))
+        assert res.status_code == 204
+        assert Quiz.objects.filter(pk=quiz.pk).count() == 0
+
+    def test_nao_exclui_nem_edita_de_outro(self, aluno):
+        c, _ = aluno
+        quiz = QuizFactory(status="published", visibility="public")
+        assert c.delete(self._url(quiz.pk)).status_code == 403
+        assert c.patch(self._url(quiz.pk), {"title": "x"}, format="json").status_code == 403
+
+    def test_sem_add_simulado_nao_exclui(self, participant_client):
+        c, user = participant_client
+        quiz = QuizFactory(creator=user)
+        assert c.delete(self._url(quiz.pk)).status_code == 403
+
+
+@pytest.mark.django_db
+def test_editar_simulado_exige_cargo_e_orgao(creator_client):
+    """Todo simulado tem cargo e órgão: o PATCH não aceita esvaziar."""
+    c, user = creator_client
+    quiz = QuizFactory(creator=user, cargo='Analista', orgao='TRT 1')
+    res = c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo", "cargo": "", "orgao": None}, format="json")
+    assert res.status_code == 400
+    assert res.data["cargo"] == ["Informe o cargo."] and res.data["orgao"] == ["Informe o órgão."]
+    # Edição parcial sem mexer em cargo/órgão continua valendo.
+    assert c.patch(f"/api/simulados/{quiz.pk}/", {"title": "Novo"}, format="json").status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_cria_simulado_sem_plano():
+    """Admin pode tudo: a trava de plano gratuito não vale para o papel admin."""
+    admin = AdminUserFactory()
+    assert not admin.has_active_subscription
+    assert admin.can_access_simulados
+    assert not ParticipantUserFactory().can_access_simulados

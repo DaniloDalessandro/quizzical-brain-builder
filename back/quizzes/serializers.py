@@ -8,13 +8,20 @@ from .models import Quiz, Question, Option, Discipline, QuizNature, QuizQuestion
 class OptionSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Option
-        fields = ['id', 'text', 'is_correct', 'order_index']
+        fields = ['id', 'text', 'image', 'is_correct', 'order_index']
 
 
 class OptionCreateSerializer(serializers.ModelSerializer):
+    # id: alternativa existente (edição); sem id cria uma nova.
+    id             = serializers.UUIDField(required=False)
+    text           = serializers.CharField(max_length=500, allow_blank=True, required=False, default='')
+    # A figura vai num PATCH multipart logo depois (option_image_<id>).
+    tem_imagem     = serializers.BooleanField(required=False, default=False, write_only=True)
+    remover_imagem = serializers.BooleanField(required=False, default=False, write_only=True)
+
     class Meta:
         model  = Option
-        fields = ['text', 'is_correct', 'order_index']
+        fields = ['id', 'text', 'is_correct', 'order_index', 'tem_imagem', 'remover_imagem']
 
 
 # ─── Question ─────────────────────────────────────────────────────────────────
@@ -74,15 +81,28 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         queryset=Tag.objects.filter(is_active=True),
         many=True, required=False,
     )
+    remover_imagem = serializers.BooleanField(required=False, default=False, write_only=True)
 
     class Meta:
         model  = Question
         fields = [
             'nature', 'discipline', 'banca', 'tags',
-            'text', 'type', 'is_active', 'order_index', 'options',
+            'text', 'type', 'is_active', 'order_index', 'options', 'remover_imagem',
         ]
 
     def validate_options(self, value):
+        existentes = set()
+        if getattr(self, 'instance', None) is not None:
+            existentes = {
+                str(pk) for pk in self.instance.options.exclude(image='').exclude(image__isnull=True).values_list('pk', flat=True)
+            }
+        for o in value:
+            o['text'] = (o.get('text') or '').strip()
+            tem_figura = o.get('tem_imagem') or (
+                o.get('id') and str(o['id']) in existentes and not o.get('remover_imagem')
+            )
+            if not o['text'] and not tem_figura:
+                raise serializers.ValidationError('Cada alternativa precisa de texto ou de uma imagem.')
         if len(value) < 2:
             raise serializers.ValidationError('Adicione pelo menos 2 opções.')
         if not any(o.get('is_correct') for o in value):
@@ -100,20 +120,30 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Já existe uma questão com este enunciado no banco.')
         return text
 
+    @staticmethod
+    def _campos_opcao(opt, i):
+        return {
+            'text':        opt.get('text', ''),
+            'is_correct':  opt.get('is_correct', False),
+            'order_index': opt.get('order_index', i),
+        }
+
     def create(self, validated_data):
         options_data = validated_data.pop('options')
         tags_data    = validated_data.pop('tags', [])
+        validated_data.pop('remover_imagem', None)
         validated_data['points'] = 1
         question = Question.objects.create(**validated_data)
         question.tags.set(tags_data)
         for i, opt in enumerate(options_data):
-            opt.setdefault('order_index', i)
-            Option.objects.create(question=question, **opt)
+            Option.objects.create(question=question, **self._campos_opcao(opt, i))
         return question
 
     def update(self, instance, validated_data):
         options_data = validated_data.pop('options', None)
         tags_data    = validated_data.pop('tags', None)
+        if validated_data.pop('remover_imagem', False) and instance.image:
+            instance.image = None
         validated_data['points'] = 1
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -121,10 +151,28 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         if tags_data is not None:
             instance.tags.set(tags_data)
         if options_data is not None:
-            instance.options.all().delete()
+            # Atualiza no lugar: apagar e recriar perdia as figuras e, pelo
+            # CASCADE de UserAnswer.selected_option, as respostas já dadas.
+            atuais = {str(o.pk): o for o in instance.options.all()}
+            mantidas = set()
             for i, opt in enumerate(options_data):
-                opt.setdefault('order_index', i)
-                Option.objects.create(question=instance, **opt)
+                campos = self._campos_opcao(opt, i)
+                existente = atuais.get(str(opt.get('id'))) if opt.get('id') else None
+                if existente is None:
+                    Option.objects.create(question=instance, **campos)
+                    continue
+                for attr, value in campos.items():
+                    setattr(existente, attr, value)
+                if opt.get('remover_imagem'):
+                    existente.image = None
+                existente.save()
+                mantidas.add(str(existente.pk))
+            for pk, opcao in atuais.items():
+                if pk not in mantidas:
+                    opcao.soft_delete()
+            # A view faz prefetch das alternativas: sem limpar, a resposta
+            # mostraria a lista antiga.
+            getattr(instance, '_prefetched_objects_cache', {}).pop('options', None)
         return instance
 
 
@@ -335,8 +383,11 @@ class QuizCreateSerializer(serializers.Serializer):
     allowed_attempts   = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=1)
     scoring_mode       = serializers.ChoiceField(choices=['standard', 'negative'], default='standard')
     max_participants   = serializers.IntegerField(required=False, allow_null=True, default=None)
-    cargo              = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
-    orgao              = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
+    # Todo simulado tem cargo e órgão (regra do Danilo, 07/12/2026).
+    cargo              = serializers.CharField(max_length=255, error_messages={
+        'required': 'Informe o cargo.', 'blank': 'Informe o cargo.', 'null': 'Informe o cargo.'})
+    orgao              = serializers.CharField(max_length=255, error_messages={
+        'required': 'Informe o órgão.', 'blank': 'Informe o órgão.', 'null': 'Informe o órgão.'})
     edital             = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True, default=None)
     visibility         = serializers.ChoiceField(choices=['public', 'private'], default='public')
 
@@ -392,6 +443,13 @@ class QuizCreateSerializer(serializers.Serializer):
 
 class QuizPatchSerializer(serializers.ModelSerializer):
     """PATCH /api/simulados/{id}/ – atualização parcial (status, is_active, etc.)."""
+    # Todo simulado tem cargo e órgão: no PATCH são opcionais (edição parcial),
+    # mas se vierem não podem ser vazios.
+    cargo = serializers.CharField(max_length=255, required=False, error_messages={
+        'blank': 'Informe o cargo.', 'null': 'Informe o cargo.'})
+    orgao = serializers.CharField(max_length=255, required=False, error_messages={
+        'blank': 'Informe o órgão.', 'null': 'Informe o órgão.'})
+
     class Meta:
         model  = Quiz
         fields = ['title', 'description', 'status', 'visibility', 'is_active',
@@ -405,7 +463,7 @@ class OptionPlaySerializer(serializers.ModelSerializer):
     """Opção sem is_correct — seguro para enviar ao participante."""
     class Meta:
         model  = Option
-        fields = ['id', 'text', 'order_index']
+        fields = ['id', 'text', 'image', 'order_index']
 
 
 class QuestionPlaySerializer(serializers.ModelSerializer):

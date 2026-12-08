@@ -142,7 +142,7 @@ class TestResultadoDoSimulado:
         assert args[0] == "simulado_completed"
         assert kwargs["to_email"] == user.email
         ctx = kwargs["context"]
-        assert ctx["titulo_simulado"] == "Simulado de Portugues"
+        assert ctx["titulo_simulado"] == "SIMULADO DE PORTUGUES"
         assert ctx["nome"] == "Ana"
         assert str(quiz.id) in ctx["link_gabarito"]
         assert str(p.id) in ctx["link_gabarito"]

@@ -17,10 +17,11 @@ class TestOptionSerializer:
         assert data["is_correct"] is True
         assert data["order_index"] == 0
 
-    def test_required_fields(self):
-        s = OptionSerializer(data={})
-        assert not s.is_valid()
-        assert "text" in s.errors
+    def test_texto_pode_ficar_vazio(self):
+        # Alternativa só com figura: texto vazio é aceito (a regra "texto ou
+        # imagem" fica em QuestionCreateSerializer.validate_options).
+        s = OptionSerializer(data={"text": ""})
+        assert s.is_valid(), s.errors
 
 
 @pytest.mark.django_db
@@ -28,7 +29,7 @@ class TestDisciplineSerializer:
     def test_serialize_discipline(self):
         disc = DisciplineFactory(name="Português")
         data = DisciplineSerializer(disc).data
-        assert data["name"] == "Português"
+        assert data["name"] == "PORTUGUÊS"
         assert data["is_active"] is True
         assert "id" in data
 
@@ -48,7 +49,7 @@ class TestQuizNatureSerializer:
     def test_serialize_nature(self):
         nature = QuizNatureFactory(name="Concurso")
         data = QuizNatureSerializer(nature).data
-        assert data["name"] == "Concurso"
+        assert data["name"] == "CONCURSO"
         assert "color" in data
         assert "id" in data
 
@@ -77,7 +78,7 @@ class TestQuestionSerializer:
         disc = DisciplineFactory(name="Física")
         q = QuestionFactory(discipline=disc)
         data = QuestionSerializer(q).data
-        assert data["discipline_name"] == "Física"
+        assert data["discipline_name"] == "FÍSICA"
 
     def test_includes_nature_name(self):
         nature = QuizNatureFactory(name="CESPE")
@@ -138,7 +139,7 @@ class TestQuizSerializer:
     def test_serialize_quiz(self):
         quiz = QuizFactory(title="Test Quiz")
         data = QuizSerializer(quiz).data
-        assert data["title"] == "Test Quiz"
+        assert data["title"] == "TEST QUIZ"
         assert data["status"] == "draft"
         assert "id" in data
 
