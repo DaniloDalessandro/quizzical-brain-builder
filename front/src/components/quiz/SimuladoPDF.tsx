@@ -175,7 +175,6 @@ const s = StyleSheet.create({
 
   /* ── Questões ── */
   question: {
-    wrap: false,
     marginBottom: 18,
   },
   qHeader: {
@@ -543,16 +542,29 @@ function CoverPage({ data }: { data: SimuladoExport }) {
 
 /* ─── Questão ─────────────────────────────────────────────────────────────── */
 
+const ENUNCIADO_LONGO = 1500;
+
+function temFigura(q: SimuladoQuestion) {
+  return Boolean(q.image) || q.options.some((o) => o.image);
+}
+
 function QuestionBlock({ q, index }: { q: SimuladoQuestion; index: number }) {
   return (
-    <View style={s.question} wrap={false}>
-      <View style={s.qHeader}>
-        <Text style={s.qNumber}>QUESTÃO {String(index + 1).padStart(2, '0')}</Text>
-        {q.discipline_name ? <Text style={s.qDiscipline}>{q.discipline_name}</Text> : null}
-        {q.banca_sigla ? <Text style={s.qDiscipline}>{q.banca_sigla}</Text> : null}
-      </View>
+    // Questão com figura pode passar de uma página: aí ela quebra entre páginas
+    // (cada alternativa continua inteira). Presa numa página só, o react-pdf
+    // espremia a página toda e os textos ficavam uns sobre os outros.
+    <View style={s.question} wrap={temFigura(q)}>
+      {/* Cabeçalho e enunciado andam juntos, para o cabeçalho não ficar sozinho no pé
+          da página. Enunciado muito longo fica livre para quebrar. */}
+      <View wrap={q.text.length > ENUNCIADO_LONGO}>
+        <View style={s.qHeader}>
+          <Text style={s.qNumber}>QUESTÃO {String(index + 1).padStart(2, '0')}</Text>
+          {q.discipline_name ? <Text style={s.qDiscipline}>{q.discipline_name}</Text> : null}
+          {q.banca_sigla ? <Text style={s.qDiscipline}>{q.banca_sigla}</Text> : null}
+        </View>
 
-      <Text style={s.qText}>{q.text}</Text>
+        <Text style={s.qText}>{q.text}</Text>
+      </View>
 
       {q.image ? <Image style={s.qImage} src={q.image} /> : null}
 
