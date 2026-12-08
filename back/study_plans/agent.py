@@ -16,6 +16,8 @@ import re
 import requests
 from django.conf import settings
 
+from .estrategia import limpar_estrategia
+
 logger = logging.getLogger(__name__)
 
 DEEPSEEK_URL = 'https://api.deepseek.com/v1/chat/completions'
@@ -247,6 +249,13 @@ def ajustar_horas(plano: dict) -> dict:
     return plano
 
 
+def finalizar_plano(plano: dict) -> dict:
+    """Horas coerentes, dicas com as frases fixas e estratégia sem contas de horas."""
+    plano = completar_recomendacoes(ajustar_horas(plano))
+    plano['strategy'] = limpar_estrategia(plano.get('strategy'))
+    return plano
+
+
 def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     """Retorna dict pronto para salvar como StudyPlan + disciplinas + tópicos."""
     text = _extract_pdf_text(pdf_bytes)
@@ -261,7 +270,7 @@ def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
         raise ValueError('Resposta inesperada do agente de geracao de plano')
-    return completar_recomendacoes(ajustar_horas(result))
+    return finalizar_plano(result)
 
 
 def generate_plan_from_quiz(quiz_data: dict) -> dict:
@@ -296,4 +305,4 @@ def generate_plan_from_quiz(quiz_data: dict) -> dict:
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
         raise ValueError('Resposta inesperada do agente de geracao de plano')
-    return completar_recomendacoes(ajustar_horas(result))
+    return finalizar_plano(result)

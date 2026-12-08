@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .estrategia import limpar_estrategia
 from .models import StudyPlan, StudyPlanDiscipline, StudyPlanTopic
 
 
@@ -74,3 +75,9 @@ class StudyPlanDetailSerializer(serializers.ModelSerializer):
     def get_done_count(self, obj):
         from .models import StudyPlanTopic
         return StudyPlanTopic.objects.filter(discipline__plan=obj, is_done=True).count()
+
+    def to_representation(self, obj):
+        # Planos gerados antes da limpeza ainda guardam horas na estratégia.
+        data = super().to_representation(obj)
+        data['strategy'] = limpar_estrategia(data.get('strategy'))
+        return data
