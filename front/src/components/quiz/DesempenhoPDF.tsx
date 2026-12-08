@@ -1,8 +1,12 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Document, Page, Text, View, StyleSheet, pdf, Font } from '@react-pdf/renderer';
+import {
+  Document, Page, Text, View, StyleSheet, pdf, Font,
+  Svg, G, Defs, ClipPath, Circle, Rect, Ellipse, Path, Line, Polyline,
+} from '@react-pdf/renderer';
 import { API } from '@/lib/api';
+import { PROFESSOR_NOME, TITO_CLIP, TITO_CORPO, TITO_FUNDO, TITO_ROSTO, type TitoShape } from './ProfessorTito';
 
 /* Relatório de desempenho em PDF
  * Página 1: resultado (números, diagnóstico, acerto por disciplina com o corte
@@ -87,7 +91,6 @@ const s = StyleSheet.create({
   kpiHint: { fontSize: 7.5, color: '#166534', fontFamily: 'Helvetica-Bold', marginTop: 2 },
 
   h2: { fontSize: 12, fontFamily: 'Helvetica-Bold', color: INK, marginTop: 20, marginBottom: 7 },
-  h1b: { fontSize: 15, fontFamily: 'Helvetica-Bold', color: INK, marginBottom: 10 },
   p: { fontSize: 9.5, lineHeight: 1.55, color: BODY },
   note: { fontSize: 7.5, color: MUTED },
 
@@ -120,6 +123,10 @@ const s = StyleSheet.create({
   ctaTitle: { fontSize: 10.5, fontFamily: 'Helvetica-Bold', color: '#ffffff' },
   ctaText: { fontSize: 8.5, color: '#e4dcff', marginTop: 2, lineHeight: 1.4 },
   ctaUrl: { fontSize: 10, fontFamily: 'Helvetica-Bold', color: BRAND, backgroundColor: '#ffffff', borderRadius: 6, paddingVertical: 6, paddingHorizontal: 9 },
+
+  prof: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, marginBottom: 12, backgroundColor: SURFACE, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12 },
+  profName: { fontSize: 14, fontFamily: 'Helvetica-Bold', color: INK },
+  profSub: { fontSize: 8.5, color: MUTED, marginTop: 3, lineHeight: 1.4 },
 
   footer: { position: 'absolute', bottom: 20, left: 40, right: 40, flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: LINE, paddingTop: 7 },
   footerText: { fontSize: 7.5, color: MUTED },
@@ -235,10 +242,43 @@ function Resultado({ r }: { r: RelatorioDesempenho }) {
   );
 }
 
+/* Mesmo desenho do avatar da tela (ProfessorTito.tsx), com as formas do react-pdf. */
+const PDF_SHAPE = { circle: Circle, rect: Rect, ellipse: Ellipse, path: Path, line: Line, polyline: Polyline } as const;
+
+function TitoShapes({ shapes }: { shapes: TitoShape[] }) {
+  return (
+    <>
+      {shapes.map((sh, i) => {
+        const El = PDF_SHAPE[sh.t] as unknown as (p: Record<string, unknown>) => JSX.Element;
+        return <El key={i} {...sh.a} />;
+      })}
+    </>
+  );
+}
+
+function ProfessorTito({ size = 60 }: { size?: number }) {
+  return (
+    <Svg viewBox="0 0 240 240" style={{ width: size, height: size }}>
+      <Defs><ClipPath id="titoClip"><Circle {...TITO_CLIP} /></ClipPath></Defs>
+      <TitoShapes shapes={TITO_FUNDO} />
+      <G clipPath="url(#titoClip)"><TitoShapes shapes={TITO_CORPO} /></G>
+      <TitoShapes shapes={TITO_ROSTO} />
+    </Svg>
+  );
+}
+
 function Analise({ r }: { r: RelatorioDesempenho }) {
   return (
     <View break>
-      <Text style={[s.h1b, { marginTop: 14 }]}>Análise da IA</Text>
+      <View style={s.prof} wrap={false}>
+        <ProfessorTito />
+        <View style={{ flex: 1 }}>
+          <Text style={s.profName}>Análise do {PROFESSOR_NOME}</Text>
+          <Text style={s.profSub}>
+            Seu professor de IA no NexusIA · corrigiu {r.resumo.questoes} questões e separou o que estudar primeiro
+          </Text>
+        </View>
+      </View>
       {(r.pontos_fortes.length || r.pontos_criticos.length) ? (
         <View style={s.cols}>
           <Box title="Pontos fortes" fg={SIT.Domina.fg} bg={SIT.Domina.bg}>
