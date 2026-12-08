@@ -1,4 +1,4 @@
-"""Migração 0047: em produção apaga (soft delete) questões com imagem e simulados."""
+"""Migração 0047: em produção apaga fisicamente as questões com imagem e (soft) os simulados."""
 import importlib
 
 import pytest
@@ -39,7 +39,8 @@ def test_producao_apaga_questoes_com_imagem(dados, settings, monkeypatch):
 
     assert set(Question.objects.values_list('id', flat=True)) >= {texto.id}
     assert not Question.objects.filter(id__in=[com_imagem.id, alt_imagem.id]).exists()
-    assert Question.all_objects.filter(id__in=[com_imagem.id, alt_imagem.id]).count() == 2
+    assert not Question.all_objects.filter(id__in=[com_imagem.id, alt_imagem.id]).exists()  # física
+    assert not Option.all_objects.filter(question_id=alt_imagem.id).exists()
     assert not Quiz.objects.exists()  # APAGAR_SIMULADOS=True (decisão do Danilo)
 
 
@@ -109,3 +110,22 @@ def test_sem_texto_suficiente_so_apaga(db, settings, monkeypatch, tmp_path):
     mig.limpar(django_apps, None)
 
     assert not Question.objects.filter(text='Observe a figura.').exists()
+
+
+@pytest.mark.django_db
+def test_apaga_tambem_ja_excluidas_e_arquivos(db, settings, monkeypatch, tmp_path):
+    from django.core.files.storage import default_storage
+    settings.MEDIA_ROOT = str(tmp_path)
+    settings.DEBUG = False
+    monkeypatch.delenv('ENVIRONMENT', raising=False)
+    q = QuestionFactory(text='Observe a figura.')
+    q.image = _png()
+    q.save()
+    nome = q.image.name
+    assert default_storage.exists(nome)
+    q.soft_delete()
+
+    mig.limpar(django_apps, None)
+
+    assert not Question.all_objects.filter(id=q.id).exists()
+    assert not default_storage.exists(nome)
