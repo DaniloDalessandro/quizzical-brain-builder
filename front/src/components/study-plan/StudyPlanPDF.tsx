@@ -5,6 +5,14 @@ import {
   Document, Page, Text, View, StyleSheet, pdf, Font, Svg, Polyline,
 } from '@react-pdf/renderer';
 
+/** Semanas para cumprir `total` horas a `weekly` h/semana. Arredonda antes do
+ *  ceil para que erro de ponto flutuante (84 / 5.6 = 15.000000000000002)
+ *  não vire uma semana a mais. */
+function weeksFor(total: number, weekly: number): number {
+  if (!(weekly > 0)) return 0;
+  return Math.ceil(Math.round((total / weekly) * 100) / 100);
+}
+
 /* Plano de Estudos em PDF (versao 2)
  * Pagina 1: capa com resumo (carga horaria, progresso, estrategia e
  * distribuicao de horas por disciplina). Depois, uma secao por disciplina
@@ -262,7 +270,7 @@ function Cover({ plan }: { plan: StudyPlan }) {
   const sub = [plan.orgao, plan.concurso].filter(Boolean).map(titleCase).join(' · ');
   // Soma das disciplinas: assim a capa bate com a tabela (o total salvo no plano pode divergir).
   const sumHours = plan.disciplines.reduce((acc, d) => acc + (Number(d.total_hours) || 0), 0) || Number(plan.total_hours) || 0;
-  const totalWeeks = Number(plan.weekly_hours) > 0 ? Math.ceil(sumHours / Number(plan.weekly_hours)) : 0;
+  const totalWeeks = Number(plan.weekly_hours) > 0 ? weeksFor(sumHours, Number(plan.weekly_hours)) : 0;
 
   return (
     <View>
@@ -296,7 +304,7 @@ function Cover({ plan }: { plan: StudyPlan }) {
       </View>
       {plan.disciplines.map(d => {
         const p = PRIORITY[d.priority] ?? PRIORITY[2];
-        const wk = Number(d.weekly_hours) > 0 ? Math.ceil(Number(d.total_hours) / Number(d.weekly_hours)) : 0;
+        const wk = weeksFor(Number(d.total_hours), Number(d.weekly_hours));
         const late = totalWeeks > 0 && wk > totalWeeks; // disciplina nao termina dentro do plano
         return (
           <View key={d.id} style={s.distRow} wrap={false}>
