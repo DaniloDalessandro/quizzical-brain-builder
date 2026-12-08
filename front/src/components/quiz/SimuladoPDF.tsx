@@ -238,8 +238,9 @@ const s = StyleSheet.create({
     fontSize: 10,
     textAlign: 'center',
   },
+  // Sem flex: 1. O texto fica numa coluna junto com a imagem da alternativa;
+  // com flex a altura do texto ia a zero e a imagem subia por cima dele.
   optionText: {
-    flex: 1,
     fontSize: 10.5,
     lineHeight: 1.5,
     color: INK,
@@ -562,7 +563,7 @@ function QuestionBlock({ q, index }: { q: SimuladoQuestion; index: number }) {
           </View>
           <View style={{ flex: 1 }}>
             {opt.text ? <Text style={s.optionText}>{opt.text}</Text> : null}
-            {opt.image ? <Image style={{ maxHeight: 110, maxWidth: 220, objectFit: 'contain', marginTop: opt.text ? 3 : 0 }} src={opt.image} /> : null}
+            {opt.image ? <Image style={{ maxHeight: 110, maxWidth: 220, objectFit: 'contain', objectPosition: 'left top', marginTop: opt.text ? 4 : 0 }} src={opt.image} /> : null}
           </View>
         </View>
       ))}
