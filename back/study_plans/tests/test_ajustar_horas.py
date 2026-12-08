@@ -45,5 +45,35 @@ def test_valores_invalidos_viram_zero():
 
 def test_prompt_pede_ciclo_e_simulados_no_nexus():
     assert 'CICLO DE ESTUDOS' in PLAN_SYSTEM
-    assert 'simulados no Nexus' in PLAN_SYSTEM
+    assert 'simulados no NexusIA' in PLAN_SYSTEM
     assert 'Nao invente' in PLAN_SYSTEM
+
+
+def test_horas_semanais_arredondadas_para_meia_hora():
+    plano = ajustar_horas({'disciplines': [
+        {'name': 'A', 'total_hours': 84, 'weekly_hours': 5.6},
+        {'name': 'B', 'total_hours': 96, 'weekly_hours': 6.4},
+        {'name': 'C', 'total_hours': 3, 'weekly_hours': 0.2},
+    ]})
+    assert [d['weekly_hours'] for d in plano['disciplines']] == [5.5, 6.5, 0.5]
+    assert plano['weekly_hours'] == 12.5
+
+
+def test_frase_de_calculo_so_em_disciplina_de_calculo():
+    from study_plans.agent import FRASE_CALCULO, FRASE_SIMULADO, completar_recomendacoes
+    frase_ia = 'Resolva muitas questoes de calculo. A pratica constante e fundamental para ganhar velocidade.'
+    plano = completar_recomendacoes({'disciplines': [
+        {'name': 'Língua Portuguesa', 'recommendation': f'Leia muito. {frase_ia} Apos concluir esta disciplina, realize um simulado no Nexus.'},
+        {'name': 'Matemática', 'recommendation': 'Treine frações.'},
+        {'name': 'Raciocínio Lógico', 'recommendation': ''},
+    ]})
+    port, mat, rl = (d['recommendation'] for d in plano['disciplines'])
+    assert port == f'Leia muito. {FRASE_SIMULADO}'
+    assert mat == f'Treine frações. {FRASE_CALCULO} {FRASE_SIMULADO}'
+    assert rl == f'{FRASE_CALCULO} {FRASE_SIMULADO}'
+
+
+def test_prompt_usa_nexusia_e_proibe_mapas_mentais():
+    assert 'simulados no NexusIA' in PLAN_SYSTEM
+    assert 'mapas mentais' in PLAN_SYSTEM
+    assert 'simulados no Nexus ' not in PLAN_SYSTEM
