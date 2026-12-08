@@ -72,3 +72,40 @@ def test_hml_e_dev_nao_mexem(dados, settings, monkeypatch):
 
     assert Question.objects.count() >= 3
     assert Quiz.objects.count() >= 1
+
+
+@pytest.mark.django_db
+def test_recadastra_em_texto_quando_enunciado_e_alternativas_estao_escritos(db, settings, monkeypatch, tmp_path):
+    settings.MEDIA_ROOT = str(tmp_path)
+    settings.DEBUG = False
+    monkeypatch.delenv('ENVIRONMENT', raising=False)
+    enunciado = 'ENEM 2026 | Aplicação regular | Dia 1 | Questão 024 ' + 'O mundo estava mudando. ' * 5
+    q = QuestionFactory(text=enunciado)
+    q.image = _png()
+    q.save()
+    Option.objects.filter(question=q).delete()
+    for i, letra in enumerate('ABCDE'):
+        Option.objects.create(question=q, text=f'alternativa {letra}', is_correct=(i == 2), order_index=i)
+
+    mig.limpar(django_apps, None)
+
+    assert not Question.objects.filter(id=q.id).exists()
+    nova = Question.objects.get(text=enunciado)
+    assert not nova.image
+    assert nova.discipline_id == q.discipline_id
+    textos = list(nova.options.order_by('order_index').values_list('text', 'is_correct'))
+    assert textos == [(f'alternativa {letra}', i == 2) for i, letra in enumerate('ABCDE')]
+
+
+@pytest.mark.django_db
+def test_sem_texto_suficiente_so_apaga(db, settings, monkeypatch, tmp_path):
+    settings.MEDIA_ROOT = str(tmp_path)
+    settings.DEBUG = False
+    monkeypatch.delenv('ENVIRONMENT', raising=False)
+    q = QuestionFactory(text='Observe a figura.')
+    q.image = _png()
+    q.save()
+
+    mig.limpar(django_apps, None)
+
+    assert not Question.objects.filter(text='Observe a figura.').exists()

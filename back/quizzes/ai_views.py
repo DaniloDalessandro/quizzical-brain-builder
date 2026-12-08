@@ -101,6 +101,27 @@ def _imagem_e_texto(page, rect) -> bool:
     return h > page.rect.height * 0.5 and h > w * 1.6
 
 
+# Palavras que indicam que a questão depende de uma figura de verdade.
+_RE_FIGURA = re.compile(
+    r'\b(figuras?|imagens?|gr[aá]ficos?|charges?|tirinhas?|quadrinhos?|hq|mapas?|'
+    r'tabelas?|ilustra\w*|fotos?|fotografias?|desenhos?|cartuns?|esquemas?|'
+    r'diagramas?|pinturas?|telas?|obras?|cartaz(es)?|an[uú]ncios?|propagandas?|'
+    r'infogr[aá]ficos?|gravuras?|esculturas?|placas?|logotipos?|s[ií]mbolos?|'
+    r'cenas?|cartografia|planta|croqui|circuitos?|retratad\w*|representad\w*)\b',
+    re.IGNORECASE,
+)
+
+
+def _menciona_figura(text: str, options: list) -> bool:
+    """True se a questão precisa da imagem (cita figura ou tem alternativa sem texto)."""
+    for op in options:
+        t = op.get('text') if isinstance(op, dict) else op
+        if not (t or '').strip():
+            return True
+    limpo = re.sub(r'\[IMAGEM_\d+\]', ' ', text or '')
+    return bool(_RE_FIGURA.search(limpo))
+
+
 def _extract_pdf(file_bytes: bytes) -> tuple[str, dict[str, bytes]]:
     """
     Usa PyMuPDF para extrair texto e imagens embutidas de um PDF.
@@ -573,6 +594,10 @@ D. TEXTOS CODIFICADOS (CESPE/CEBRASPE): Códigos como "CG2A1BBB", "TEXTO I", "Te
 E. IMAGENS: Marcadores [IMAGEM_N] no texto representam figuras da questão.
    - Inclua o marcador EXATO no campo text onde a imagem aparece. Não remova nem altere.
    - Se o texto-base tiver [IMAGEM_N], inclua em TODAS as questões que usam esse texto-base.
+   - Questão só de texto NÃO leva imagem: se o enunciado e as alternativas estão completos em
+     texto e nada no enunciado cita figura, gráfico, mapa, tabela, charge, foto, obra etc.,
+     REMOVA o marcador [IMAGEM_N] (ele é só um print da própria questão).
+   - A imagem nunca substitui texto: transcreva sempre o enunciado e TODAS as alternativas em texto.
 
 F. NATURE (tipo da prova): Seja específico com o nome da instituição:
    - ✅ "Vestibular UEMA", "Concurso TRF5", "ENEM", "OAB", "PM Maranhão"
@@ -1043,6 +1068,15 @@ def _normalize_questions(
                 b64 = base64.b64encode(img_bytes).decode()
                 image_data = f'data:image/{ext};base64,{b64}'
                 break  # usa a primeira imagem válida como preview
+
+        # Questão só de texto não leva imagem: sem menção a figura no enunciado
+        # e com todas as alternativas escritas, a imagem é print da própria
+        # questão (enunciado/alternativas) e é descartada.
+        if all_refs and not _menciona_figura(text, q.get('options') or []):
+            logger.info('[AI Import] Imagem descartada (questão só de texto): número=%s', q.get('number'))
+            image_ref = None
+            image_data = None
+            text = re.sub(r'\s*\[IMAGEM_\d+\]\s*', '\n', text).strip()
 
         # Deduplicação: inclui número da questão na chave para evitar falso-positivo
         # quando múltiplas questões compartilham um longo texto-base (ex: ENEM Q6-Q10).

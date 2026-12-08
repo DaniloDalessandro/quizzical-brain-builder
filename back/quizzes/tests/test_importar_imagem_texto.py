@@ -58,3 +58,38 @@ def test_coluna_inteira_recortada_como_imagem_nao_entra():
         _pdf(com_texto_sobre_imagem=False, retangulo=(72, 120, 272, 760)),
     )
     assert imagens == {}
+
+
+# ─── Agente: questão só de texto não leva imagem ────────────────────────────
+from quizzes.ai_views import _normalize_questions  # noqa: E402
+
+PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 16
+
+
+def _q(text, opcoes=('um', 'dois', 'três', 'quatro')):
+    return {'number': 1, 'text': text, 'options': [{'text': t} for t in opcoes]}
+
+
+def test_questao_so_texto_descarta_imagem():
+    out = _normalize_questions(
+        [_q('[IMAGEM_1]\nUma pessoa pretende comprar um carro e calcula o valor das parcelas.')],
+        {}, images={"IMAGEM_1": PNG},
+    )
+    assert out[0]['image_ref'] is None
+    assert '[IMAGEM_' not in out[0]['text']
+
+
+def test_questao_que_cita_figura_mantem_imagem():
+    out = _normalize_questions(
+        [_q('Observe o gráfico abaixo.\n[IMAGEM_1]\nQual foi o maior valor?')],
+        {}, images={"IMAGEM_1": PNG},
+    )
+    assert out[0]['image_ref'] == 'IMAGEM_1'
+
+
+def test_alternativas_que_sao_figuras_mantem_imagem():
+    out = _normalize_questions(
+        [_q('Qual das opções completa a sequência? [IMAGEM_1]', opcoes=('', '', '', ''))],
+        {}, images={"IMAGEM_1": PNG},
+    )
+    assert out[0]['image_ref'] == 'IMAGEM_1'
