@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Card,
   CardContent,
@@ -133,6 +134,14 @@ export interface DataTableProps<TData, TValue = unknown> {
 
   /** Conteúdo extra renderizado no lado direito do header (substitui ou complementa os botões) */
   rightContent?: React.ReactNode;
+
+  /** `data` já é só a página atual (paginação no servidor): não fatiar de novo */
+  serverPaginated?: boolean;
+  /** Mostra linhas de carregamento no lugar de "Nenhum registro encontrado" */
+  loading?: boolean;
+  /** Mensagem de erro ao carregar; mostra aviso com "Tentar de novo" */
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 /* ═══════════════════════════════════════════════════════════ */
@@ -175,6 +184,10 @@ export function DataTable<TData, TValue = unknown>({
   onColumnVisibilityChange,
   hideColumnsToggle = false,
   rightContent,
+  serverPaginated = false,
+  loading = false,
+  error = null,
+  onRetry,
 }: DataTableProps<TData, TValue>) {
 
   /* ── Estado local ── */
@@ -409,7 +422,7 @@ export function DataTable<TData, TValue = unknown>({
       {/* ── Tabela ── */}
       <CardContent className="p-0">
         <div className="border-t border-border/60 overflow-x-auto">
-          <Table>
+          <Table aria-busy={loading}>
             <TableHeader className="sticky top-0 z-10 bg-card">
               {table.getHeaderGroups().map(hg => (
                 <TableRow key={hg.id} className="hover:bg-transparent">
@@ -512,7 +525,35 @@ export function DataTable<TData, TValue = unknown>({
             <TableBody>
               {(() => {
                 const allRows = table.getRowModel().rows;
-                const displayRows = allRows.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
+                const displayRows = serverPaginated
+                  ? allRows
+                  : allRows.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
+                const visibleCols = table.getVisibleLeafColumns().length || columns.length;
+                if (loading) {
+                  return Array.from({ length: Math.min(pageSize, 8) }).map((_, i) => (
+                    <TableRow key={`carregando-${i}`} aria-hidden="true">
+                      {Array.from({ length: visibleCols }).map((__, j) => (
+                        <TableCell key={j}>
+                          <Skeleton className="h-4 w-full max-w-[12rem]" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ));
+                }
+                if (error) {
+                  return (
+                    <TableRow>
+                      <TableCell colSpan={visibleCols} className="h-32 text-center">
+                        <div role="alert" className="flex flex-col items-center gap-3">
+                          <p className="text-sm text-destructive">{error}</p>
+                          {onRetry && (
+                            <Button variant="outline" size="sm" onClick={onRetry}>Tentar de novo</Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                }
                 return displayRows.length ? (
                   displayRows.map(row => (
                     <TableRow
@@ -530,7 +571,7 @@ export function DataTable<TData, TValue = unknown>({
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground">
+                    <TableCell colSpan={visibleCols} className="h-32 text-center text-muted-foreground">
                       Nenhum registro encontrado.
                     </TableCell>
                   </TableRow>
