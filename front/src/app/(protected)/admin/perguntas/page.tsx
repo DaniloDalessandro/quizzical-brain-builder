@@ -709,7 +709,7 @@ export default function QuestionsAdminPage() {
       {/* Sheet - Criar / Editar / Visualizar                        */}
       {/* ══════════════════════════════════════════════════════════ */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="p-0 flex flex-col sm:max-w-[46vw] w-full">
+        <SheetContent side="right" className="p-0 flex flex-col sm:max-w-[60vw] w-full overflow-x-hidden">
 
           {/* Header */}
           <div className="px-6 py-5 border-b border-border/60 shrink-0">
@@ -735,8 +735,8 @@ export default function QuestionsAdminPage() {
           </div>
 
           {/* Scrollable form */}
-          <ScrollArea className="flex-1 min-h-0">
-            <div className="px-6 py-5 space-y-6">
+          <ScrollArea className="flex-1 min-h-0 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:!min-w-0">
+            <div className="px-6 py-5 space-y-6 min-w-0">
 
               {/* Enunciado */}
               <div className="space-y-1.5">
@@ -894,9 +894,9 @@ export default function QuestionsAdminPage() {
                 editing?.image && (
                   <div className="space-y-2">
                     <Label className="flex items-center gap-1.5"><ImageIcon className="h-3.5 w-3.5" />Imagem</Label>
-                    <div className="rounded-lg border overflow-hidden">
-                      <img src={editing.image} alt="Imagem da pergunta" className="w-full object-contain max-h-48" />
-                    </div>
+                    <a href={editing.image} target="_blank" rel="noreferrer" title="Abrir em tamanho real" className="block rounded-lg border overflow-hidden bg-white">
+                      <img src={editing.image} alt="Imagem da pergunta" className="w-full h-auto object-contain max-h-[70vh]" />
+                    </a>
                   </div>
                 )
               ) : (
@@ -909,7 +909,7 @@ export default function QuestionsAdminPage() {
                     const preview = fImagePreview || (fRemoverImagem ? null : (editing?.image ?? null));
                     return preview ? (
                       <div className="relative rounded-lg border overflow-hidden">
-                        <img src={preview} alt="Preview" className="w-full object-contain max-h-48" />
+                        <img src={preview} alt="Preview" className="w-full h-auto object-contain max-h-[60vh] bg-white" />
                         {(fImageFile || editing?.image) && (
                           <button
                             type="button"
@@ -994,7 +994,7 @@ export default function QuestionsAdminPage() {
                               {src && (
                                 <div className="relative shrink-0">
                                   <a href={src} target="_blank" rel="noreferrer">
-                                    <img src={src} alt={`Imagem da opção ${idx + 1}`} className="h-9 w-12 rounded border object-contain bg-white" />
+                                    <img src={src} alt={`Imagem da opção ${idx + 1}`} className={viewMode ? 'max-h-40 max-w-[16rem] rounded border object-contain bg-white' : 'h-9 w-12 rounded border object-contain bg-white'} />
                                   </a>
                                   {!viewMode && (
                                     <button
