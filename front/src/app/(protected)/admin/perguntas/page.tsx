@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { useAuth } from '@/hooks/useAuth';
 import { useColumnVisibility } from '@/hooks/useColumnVisibility';
@@ -54,6 +54,7 @@ import { DeleteConfirmDialog } from '@/components/admin/DeleteConfirmDialog';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TagMultiSelect } from '@/components/ui/tag-multi-select';
 import { CreateQuestionWithAiDialog } from '@/components/quiz/CreateQuestionWithAiDialog';
+import { QuestionDetails } from '@/components/admin/QuestionDetails';
 
 /* ═══════════════════════════════════════════════════════════ */
 /*  Types                                                       */
@@ -100,10 +101,6 @@ interface Question {
 
 import { API } from '@/lib/api';
 
-function normalizar(texto: string | null | undefined): string {
-  return (texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-}
-
 function buildOptions(type: 'multiple_choice' | 'true_false'): OptionForm[] {
   if (type === 'true_false') return [
     { text: 'Verdadeiro', is_correct: true  },
@@ -129,7 +126,10 @@ export default function QuestionsAdminPage() {
   /* ── Data ── */
   const [data,      setData]      = useState<Question[]>([]);
   const [loading,   setLoading]   = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const requestSeq = useRef(0);
   const pageSize = 15;
 
   /* ── Catalogs ── */
@@ -181,18 +181,50 @@ export default function QuestionsAdminPage() {
 
   /* ─── Fetch ──────────────────────────────────────────────── */
 
+  /* Busca por texto só depois que a pessoa para de digitar */
+  const [searchText, setSearchText] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setSearchText((columnFilters.text ?? '').trim()), 400);
+    return () => clearTimeout(t);
+  }, [columnFilters.text]);
+
+  /* Paginação e filtros no servidor: só a página atual vem da API */
+  const queryString = useMemo(() => {
+    const p = new URLSearchParams({ page: String(pageIndex + 1), page_size: String(pageSize) });
+    const add = (key: string, value?: string) => { if (value && value !== 'all') p.set(key, value); };
+    add('search',     searchText);
+    add('type',       columnFilters.type);
+    add('nature',     columnFilters.nature_name);
+    add('discipline', columnFilters.discipline_name);
+    add('banca',      columnFilters.banca_name);
+    add('tag',        columnFilters.tags);
+    add('is_active',  columnFilters.is_active);
+    add('has_image',  columnFilters.has_image);
+    return p.toString();
+  }, [pageIndex, searchText, columnFilters]);
+
   const fetchData = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
+    setLoadError(null);
     try {
-      const res  = await fetch(`${API}/simulados/questions/`, { credentials: 'include' });
-      const json = await res.json();
-      setData(Array.isArray(json) ? json : []);
-    } catch {
-      toast.error('Erro ao carregar perguntas');
+      const res = await fetch(`${API}/simulados/questions/?${queryString}`, { credentials: 'include' });
+      let json: any = null;
+      try { json = await res.json(); } catch { /* corpo vazio ou não-JSON */ }
+      if (!res.ok) throw new Error(json?.detail || `O servidor respondeu ${res.status}.`);
+      if (!json || !Array.isArray(json.results)) throw new Error('Resposta inesperada do servidor.');
+      if (seq !== requestSeq.current) return;
+      setData(json.results);
+      setTotalCount(Number(json.count) || 0);
+    } catch (err) {
+      if (seq !== requestSeq.current) return;
+      setData([]);
+      setTotalCount(0);
+      setLoadError(`Não foi possível carregar as perguntas. ${err instanceof Error ? err.message : ''}`.trim());
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
-  }, []);
+  }, [queryString]);
 
   const fetchCatalogs = useCallback(async () => {
     try {
@@ -224,19 +256,6 @@ export default function QuestionsAdminPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ─── Filtered data ──────────────────────────────────────── */
-
-  const filteredData = useMemo(() => data.filter(q => {
-    if (columnFilters.text && !normalizar(q.text).includes(normalizar(columnFilters.text))) return false;
-    if (columnFilters.type            && q.type !== columnFilters.type)                         return false;
-    if (columnFilters.nature_name     && q.nature_id !== columnFilters.nature_name)             return false;
-    if (columnFilters.discipline_name && q.discipline_id !== columnFilters.discipline_name)     return false;
-    if (columnFilters.banca_name      && q.banca_id !== columnFilters.banca_name)               return false;
-    if (columnFilters.tags            && !q.tags.some(t => t.id === columnFilters.tags))        return false;
-    if (columnFilters.is_active       && String(q.is_active) !== columnFilters.is_active)       return false;
-    if (columnFilters.has_image === 'sim' && !q.image)   return false;
-    if (columnFilters.has_image === 'nao' && !!q.image)  return false;
-    return true;
-  }), [data, columnFilters]);
 
   useEffect(() => { setPageIndex(0); }, [columnFilters]);
 
@@ -687,13 +706,17 @@ export default function QuestionsAdminPage() {
         {/* ── DataTable ── */}
         <DataTable<Question>
           title="Perguntas"
-          subtitle={`${filteredData.length} registro${filteredData.length !== 1 ? 's' : ''}`}
+          subtitle={loading ? 'Carregando…' : `${totalCount} registro${totalCount !== 1 ? 's' : ''}`}
           hideColumnsToggle
           columns={columns}
-          data={filteredData}
+          data={data}
+          serverPaginated
+          loading={loading}
+          error={loadError}
+          onRetry={fetchData}
           pageIndex={pageIndex}
           pageSize={pageSize}
-          totalCount={filteredData.length}
+          totalCount={totalCount}
           onPageChange={setPageIndex}
           initialFilters={[{ id: 'is_active', value: 'true' }]}
           onFilterChange={(colId, value) => {
@@ -709,7 +732,7 @@ export default function QuestionsAdminPage() {
       {/* Sheet - Criar / Editar / Visualizar                        */}
       {/* ══════════════════════════════════════════════════════════ */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="p-0 flex flex-col sm:max-w-[46vw] w-full">
+        <SheetContent side="right" className="p-0 flex flex-col sm:max-w-[60vw] w-full overflow-x-hidden">
 
           {/* Header */}
           <div className="px-6 py-5 border-b border-border/60 shrink-0">
@@ -724,7 +747,7 @@ export default function QuestionsAdminPage() {
                   </SheetTitle>
                   <SheetDescription className="text-left">
                     {viewMode
-                      ? 'Visualização dos dados da pergunta'
+                      ? [editing?.nature_name, editing?.banca_sigla || editing?.banca_name].filter(Boolean).join(' · ') || 'Visualização dos dados da pergunta'
                       : editing
                         ? 'Altere os dados e salve as modificações'
                         : 'Preencha os campos para criar uma nova pergunta no banco'}
@@ -735,8 +758,12 @@ export default function QuestionsAdminPage() {
           </div>
 
           {/* Scrollable form */}
-          <ScrollArea className="flex-1 min-h-0">
-            <div className="px-6 py-5 space-y-6">
+          <ScrollArea className="flex-1 min-h-0 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:!min-w-0">
+            <div className="px-6 py-5 space-y-6 min-w-0">
+
+              {viewMode && editing ? (
+                <QuestionDetails question={editing} />
+              ) : (<>
 
               {/* Enunciado */}
               <div className="space-y-1.5">
@@ -894,9 +921,9 @@ export default function QuestionsAdminPage() {
                 editing?.image && (
                   <div className="space-y-2">
                     <Label className="flex items-center gap-1.5"><ImageIcon className="h-3.5 w-3.5" />Imagem</Label>
-                    <div className="rounded-lg border overflow-hidden">
-                      <img src={editing.image} alt="Imagem da pergunta" className="w-full object-contain max-h-48" />
-                    </div>
+                    <a href={editing.image} target="_blank" rel="noreferrer" title="Abrir em tamanho real" className="block rounded-lg border overflow-hidden bg-white">
+                      <img src={editing.image} alt="Imagem da pergunta" className="w-full h-auto object-contain max-h-[70vh]" />
+                    </a>
                   </div>
                 )
               ) : (
@@ -909,7 +936,7 @@ export default function QuestionsAdminPage() {
                     const preview = fImagePreview || (fRemoverImagem ? null : (editing?.image ?? null));
                     return preview ? (
                       <div className="relative rounded-lg border overflow-hidden">
-                        <img src={preview} alt="Preview" className="w-full object-contain max-h-48" />
+                        <img src={preview} alt="Preview" className="w-full h-auto object-contain max-h-[60vh] bg-white" />
                         {(fImageFile || editing?.image) && (
                           <button
                             type="button"
@@ -994,7 +1021,7 @@ export default function QuestionsAdminPage() {
                               {src && (
                                 <div className="relative shrink-0">
                                   <a href={src} target="_blank" rel="noreferrer">
-                                    <img src={src} alt={`Imagem da opção ${idx + 1}`} className="h-9 w-12 rounded border object-contain bg-white" />
+                                    <img src={src} alt={`Imagem da opção ${idx + 1}`} className={viewMode ? 'max-h-40 max-w-[16rem] rounded border object-contain bg-white' : 'h-9 w-12 rounded border object-contain bg-white'} />
                                   </a>
                                   {!viewMode && (
                                     <button
@@ -1067,6 +1094,8 @@ export default function QuestionsAdminPage() {
                   </div>
                 </div>
               )}
+
+              </>)}
 
               {/* API error */}
               {fErrors._api && !viewMode && (
