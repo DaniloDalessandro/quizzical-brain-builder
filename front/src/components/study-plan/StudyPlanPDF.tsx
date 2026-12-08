@@ -267,7 +267,10 @@ function Footer({ plan }: { plan: StudyPlan }) {
 }
 
 function Cover({ plan }: { plan: StudyPlan }) {
-  const sub = [plan.orgao, plan.concurso].filter(Boolean).map(titleCase).join(' · ');
+  // Concurso costuma repetir o órgão ("Concurso Público Prefeitura de X"): mostra só o mais completo.
+  const norm = (t: string) => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const orgaoRepetido = plan.orgao && plan.concurso && norm(plan.concurso).includes(norm(plan.orgao));
+  const sub = (orgaoRepetido ? [plan.concurso] : [plan.orgao, plan.concurso]).filter(Boolean).map(titleCase).join(' · ');
   // Soma das disciplinas: assim a capa bate com a tabela (o total salvo no plano pode divergir).
   const sumHours = plan.disciplines.reduce((acc, d) => acc + (Number(d.total_hours) || 0), 0) || Number(plan.total_hours) || 0;
   const totalWeeks = Number(plan.weekly_hours) > 0 ? weeksFor(sumHours, Number(plan.weekly_hours)) : 0;

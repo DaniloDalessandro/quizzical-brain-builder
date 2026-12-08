@@ -156,6 +156,7 @@ Regras IMPORTANTES:
 - A estrategia geral segue o CICLO DE ESTUDOS (nunca cronograma por dia da semana): as disciplinas giram numa fila em blocos de 1h a 1h30, as de prioridade alta aparecem duas vezes por volta; em cada bloco 30% teoria e 70% questoes; revisoes de 24h, 7 dias e 30 dias; simulado completo no NexusIA a cada 30 dias e nas ultimas semanas
 - Toda pratica de questoes e feita em simulados no NexusIA (nunca mande resolver questoes em outro lugar)
 - As revisoes sao feitas pelas marcacoes, pelo caderno de erros e por simulados no NexusIA; nunca recomende resumos longos nem mapas mentais
+- Na estrategia, nao escreva horas por dia, por semana nem totais (esses numeros ja aparecem no plano e sao recalculados)
 - Nao invente estatisticas, percentuais de cobranca ou numeros que nao estejam no edital
 - weekly_hours do plano = soma das weekly_hours das disciplinas; daily_hours = media diaria (weekly_hours / 6)
 - Todas as disciplinas terminam juntas: total_hours da disciplina = weekly_hours da disciplina x numero de semanas do plano

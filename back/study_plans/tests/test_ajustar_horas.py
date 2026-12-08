@@ -77,3 +77,7 @@ def test_prompt_usa_nexusia_e_proibe_mapas_mentais():
     assert 'simulados no NexusIA' in PLAN_SYSTEM
     assert 'mapas mentais' in PLAN_SYSTEM
     assert 'simulados no Nexus ' not in PLAN_SYSTEM
+
+
+def test_prompt_nao_pede_horas_na_estrategia():
+    assert 'nao escreva horas por dia' in PLAN_SYSTEM
