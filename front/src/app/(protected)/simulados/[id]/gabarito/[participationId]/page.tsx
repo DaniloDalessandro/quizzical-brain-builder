@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Layout from '@/components/layout/Layout';
+import { PROFESSOR_NOME } from '@/components/quiz/ProfessorTito';
 import { API } from '@/lib/api';
 import {
   BookOpen, Trophy, RotateCcw, ChevronLeft, ChevronRight,
@@ -140,7 +141,7 @@ function AiFeedback({
     };
   } else {
     fb = {
-      title: 'Comentário da IA · Prof. Nexus',
+      title: `Comentário da IA · ${PROFESSOR_NOME}`,
       headBg: 'hsl(217 91% 60% / 0.14)', headColor: 'hsl(217 91% 46%)',
       bodyBg: 'hsl(217 91% 60% / 0.05)', border: 'hsl(217 91% 60% / 0.24)',
       HeadIcon: Bot,

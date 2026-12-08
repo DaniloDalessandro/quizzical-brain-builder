@@ -9,6 +9,7 @@ import { API } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { downloadDesempenhoPDF } from '@/components/quiz/DesempenhoPDF';
+import { PROFESSOR_NOME, ProfessorTitoAvatar } from '@/components/quiz/ProfessorTito';
 import {
   BrainCircuit, CheckCircle2, AlertTriangle, BookOpen, Zap,
   ChevronLeft, ChevronRight, Sparkles, FileDown, RotateCcw,
@@ -206,11 +207,9 @@ function LoadingScreen() {
     <div className="flex-1 flex items-center justify-center p-6" style={{ background: 'hsl(var(--background))' }}>
       <div className="w-full max-w-sm bg-white rounded-2xl border p-8 space-y-6" style={{ borderColor: 'hsl(var(--border))' }}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'hsl(var(--primary) / 0.1)' }}>
-            <BrainCircuit className="h-5 w-5" style={{ color: 'hsl(var(--primary))' }} />
-          </div>
+          <ProfessorTitoAvatar size={48} />
           <div>
-            <p className="text-sm font-bold" style={{ color: 'hsl(var(--text-strong))' }}>Prof. Nexus</p>
+            <p className="text-sm font-bold" style={{ color: 'hsl(var(--text-strong))' }}>{PROFESSOR_NOME}</p>
             <p className="text-xs flex items-center gap-1" style={{ color: 'hsl(var(--text-muted))' }}>
               <Loader2 className="h-3 w-3 animate-spin" />Gerando sua análise...
             </p>
@@ -444,12 +443,10 @@ export default function FeedbackPage() {
             {/* ══════════ TOPBAR ══════════ */}
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--gradient-brand)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 5px 14px hsl(var(--primary) / 0.35)' }}>
-                  <BrainCircuit className="h-5 w-5 text-white" />
-                </div>
+                <ProfessorTitoAvatar size={44} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 15, fontWeight: 900, color: 'hsl(var(--text-strong))', whiteSpace: 'nowrap' }}>Análise do Prof. Nexus</span>
+                    <span style={{ fontSize: 15, fontWeight: 900, color: 'hsl(var(--text-strong))', whiteSpace: 'nowrap' }}>Análise do {PROFESSOR_NOME}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'hsl(var(--primary) / 0.1)', color: 'hsl(260 100% 40%)', fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 9999, flexShrink: 0 }}>
                       <Sparkles className="h-2.5 w-2.5" />IA
                     </span>
@@ -604,7 +601,7 @@ export default function FeedbackPage() {
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 20, paddingTop: 14, borderTop: '1px solid hsl(var(--border) / 0.6)', fontSize: 10.5, color: 'hsl(var(--text-muted))' }}>
                       <Sparkles className="h-3 w-3" style={{ color: 'hsl(var(--primary))' }} />
-                      Gerado por Prof. Nexus · Inteligência Artificial
+                      Gerado por {PROFESSOR_NOME} · Inteligência Artificial
                     </div>
                   </div>
                 </div>
