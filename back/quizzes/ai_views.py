@@ -80,6 +80,27 @@ def _gab_load(job_id: str) -> bytes | None:
 
 # ─── Extração de texto e imagens de arquivos ────────────────────────────────
 
+# Imagem com muitas palavras da camada de texto por cima (ou dentro) é um
+# print/scan da questão (enunciado e alternativas), não uma figura: questão
+# só de texto não leva imagem.
+MAX_PALAVRAS_EM_FIGURA = 20
+
+
+def _imagem_e_texto(page, rect) -> bool:
+    """True se a área da imagem é, na prática, texto (print da questão)."""
+    try:
+        palavras = page.get_text('words', clip=rect)
+    except Exception:
+        return False
+    if len(palavras) >= MAX_PALAVRAS_EM_FIGURA:
+        return True
+    # Coluna inteira da questão recortada como imagem (alta e estreita,
+    # ocupando boa parte da página) também é print de texto.
+    w = rect.x1 - rect.x0
+    h = rect.y1 - rect.y0
+    return h > page.rect.height * 0.5 and h > w * 1.6
+
+
 def _extract_pdf(file_bytes: bytes) -> tuple[str, dict[str, bytes]]:
     """
     Usa PyMuPDF para extrair texto e imagens embutidas de um PDF.
@@ -118,6 +139,8 @@ def _extract_pdf(file_bytes: bytes) -> tuple[str, dict[str, bytes]]:
                     area = w * h
                     # Ignora ícones minúsculos e imagens de fundo que cobrem a página toda
                     if area < MIN_IMAGE_AREA or area > page_w * page_h * 0.8:
+                        continue
+                    if _imagem_e_texto(page, rect):
                         continue
                     try:
                         base_img = doc.extract_image(xref)
