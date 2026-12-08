@@ -17,7 +17,7 @@ from django.db import migrations
 from django.db.models import Q
 from django.utils import timezone
 
-APAGAR_SIMULADOS = False
+APAGAR_SIMULADOS = True
 
 
 def _ambiente_producao() -> bool:

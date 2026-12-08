@@ -1,4 +1,4 @@
-"""Migração 0047: em produção apaga (soft delete) questões com imagem."""
+"""Migração 0047: em produção apaga (soft delete) questões com imagem e simulados."""
 import importlib
 
 import pytest
@@ -40,7 +40,16 @@ def test_producao_apaga_questoes_com_imagem(dados, settings, monkeypatch):
     assert set(Question.objects.values_list('id', flat=True)) >= {texto.id}
     assert not Question.objects.filter(id__in=[com_imagem.id, alt_imagem.id]).exists()
     assert Question.all_objects.filter(id__in=[com_imagem.id, alt_imagem.id]).count() == 2
-    assert Quiz.objects.count() == 1  # simulados ficam
+    assert not Quiz.objects.exists()  # APAGAR_SIMULADOS=True (decisão do Danilo)
+
+
+@pytest.mark.django_db
+def test_chave_desligada_mantem_simulados(dados, settings, monkeypatch):
+    settings.DEBUG = False
+    monkeypatch.delenv('ENVIRONMENT', raising=False)
+    monkeypatch.setattr(mig, 'APAGAR_SIMULADOS', False)
+    mig.limpar(django_apps, None)
+    assert Quiz.objects.count() == 1
 
 
 @pytest.mark.django_db
