@@ -598,6 +598,25 @@ def _erro_imagem(criada: bool):
     return Response({'detail': detalhe}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
+_COM_ACENTO = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ'
+_SEM_ACENTO = 'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN'
+
+
+def _sem_acento(texto: str) -> str:
+    return texto.translate(str.maketrans(_COM_ACENTO, _SEM_ACENTO)).lower()
+
+
+def _filtrar_texto_sem_acento(qs, busca: str):
+    """Busca no enunciado ignorando acentos e maiúsculas ("questao" acha "Questão")."""
+    from django.db.models import F, Func, TextField, Value
+    from django.db.models.functions import Lower
+    normalizado = Lower(Func(
+        F('text'), Value(_COM_ACENTO), Value(_SEM_ACENTO),
+        function='TRANSLATE', output_field=TextField(),
+    ))
+    return qs.annotate(_texto_norm=normalizado).filter(_texto_norm__contains=_sem_acento(busca))
+
+
 class QuestionBankView(APIView):
     """
     GET  /api/simulados/questions/
@@ -623,7 +642,7 @@ class QuestionBankView(APIView):
         tag        = request.query_params.get('tag', '').strip()
 
         if search:
-            qs = qs.filter(text__icontains=search)
+            qs = _filtrar_texto_sem_acento(qs, search)
         if nature:
             qs = qs.filter(nature_id=nature)
         if discipline:
@@ -633,9 +652,44 @@ class QuestionBankView(APIView):
         if tag:
             qs = qs.filter(tags__id=tag)
 
+        qtype      = request.query_params.get('type', '').strip()
+        is_active  = request.query_params.get('is_active', '').strip().lower()
+        has_image  = request.query_params.get('has_image', '').strip().lower()
+
+        if qtype:
+            qs = qs.filter(type=qtype)
+        if is_active in ('true', 'false'):
+            qs = qs.filter(is_active=(is_active == 'true'))
+        if has_image in ('sim', 'nao'):
+            com_imagem = ~(Q(image='') | Q(image__isnull=True))
+            qs = qs.filter(com_imagem) if has_image == 'sim' else qs.exclude(com_imagem)
+
         user = request.user
         if not _is_admin(user):
             qs = qs.filter(Q(created_by=user) | Q(created_by__isnull=True))
+
+        if tag:
+            qs = qs.distinct()
+
+        # Paginação no servidor (banco de perguntas): só com ?page=. Sem ele a
+        # resposta continua sendo a lista inteira, para quem ainda a usa.
+        if 'page' in request.query_params:
+            try:
+                page = max(1, int(request.query_params.get('page') or 1))
+                page_size = int(request.query_params.get('page_size') or 15)
+            except ValueError:
+                return Response({'detail': 'Página inválida.'}, status=status.HTTP_400_BAD_REQUEST)
+            page_size = min(max(page_size, 1), 100)
+            qs = qs.order_by('-created_at', 'id')
+            count = qs.count()
+            inicio = (page - 1) * page_size
+            itens = qs[inicio:inicio + page_size]
+            return Response({
+                'count': count,
+                'page': page,
+                'page_size': page_size,
+                'results': QuestionSerializer(itens, many=True).data,
+            })
 
         return Response(QuestionSerializer(qs, many=True).data)
 
