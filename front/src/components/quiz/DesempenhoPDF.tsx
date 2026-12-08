@@ -124,8 +124,8 @@ const s = StyleSheet.create({
   ctaText: { fontSize: 8.5, color: '#e4dcff', marginTop: 2, lineHeight: 1.4 },
   ctaUrl: { fontSize: 10, fontFamily: 'Helvetica-Bold', color: BRAND, backgroundColor: '#ffffff', borderRadius: 6, paddingVertical: 6, paddingHorizontal: 9 },
 
-  prof: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, marginBottom: 12, backgroundColor: SURFACE, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12 },
-  profName: { fontSize: 14, fontFamily: 'Helvetica-Bold', color: INK },
+  prof: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, marginBottom: 10, backgroundColor: SURFACE, borderRadius: 8, paddingVertical: 5, paddingHorizontal: 10 },
+  profName: { fontSize: 13, fontFamily: 'Helvetica-Bold', color: INK },
   profSub: { fontSize: 8.5, color: MUTED, marginTop: 3, lineHeight: 1.4 },
 
   footer: { position: 'absolute', bottom: 20, left: 40, right: 40, flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: LINE, paddingTop: 7 },
@@ -256,7 +256,7 @@ function TitoShapes({ shapes }: { shapes: TitoShape[] }) {
   );
 }
 
-function ProfessorTito({ size = 60 }: { size?: number }) {
+function ProfessorTito({ size = 40 }: { size?: number }) {
   return (
     <Svg viewBox="0 0 240 240" style={{ width: size, height: size }}>
       <Defs><ClipPath id="titoClip"><Circle {...TITO_CLIP} /></ClipPath></Defs>
@@ -370,7 +370,7 @@ export async function downloadDesempenhoPDF(quizId: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const nome = r.simulado.titulo.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    .replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '');
   a.href = url;
   a.download = `desempenho-${nome || 'simulado'}.pdf`;
   a.click();
