@@ -154,7 +154,11 @@ Regras IMPORTANTES:
 - total_hours deve ser a soma das horas de todas as disciplinas
 - Se a disciplina envolve calculos (Matematica, Estatistica, Contabilidade, Fisica, Raciocinio Logico), adicione na recomendacao: "Resolva muitas questoes de calculo. A pratica constante e fundamental para ganhar velocidade, precisao e fixacao do conteudo."
 - Para TODAS as disciplinas, adicione ao final da recomendacao: "Apos concluir esta disciplina, realize um simulado no Nexus para avaliar sua evolucao e identificar os conteudos que precisam ser reforcados."
-- A estrategia geral deve incluir informacoes sobre cronograma, revisoes e simulados
+- A estrategia geral segue o CICLO DE ESTUDOS (nunca cronograma por dia da semana): as disciplinas giram numa fila em blocos de 1h a 1h30, as de prioridade alta aparecem duas vezes por volta; em cada bloco 30% teoria e 70% questoes; revisoes de 24h, 7 dias e 30 dias; simulado completo no Nexus a cada 30 dias e nas ultimas semanas
+- Toda pratica de questoes e feita em simulados no Nexus (nunca mande resolver questoes em outro lugar)
+- Nao invente estatisticas, percentuais de cobranca ou numeros que nao estejam no edital
+- weekly_hours do plano = soma das weekly_hours das disciplinas; daily_hours = media diaria (weekly_hours / 6)
+- Todas as disciplinas terminam juntas: total_hours da disciplina = weekly_hours da disciplina x numero de semanas do plano
 - Gere entre 8 e 20 topicos por disciplina para ser abrangente"""
 
 PLAN_USER_TMPL = """Edital:
@@ -174,6 +178,43 @@ Expanda cada disciplina com subtopicos abrangentes.
 Adicione tambem conteudos sugeridos (from_edital=false) para aprofundamento alem das disciplinas listadas."""
 
 
+def _arredonda_meia(valor: float) -> float:
+    return round(valor * 2) / 2
+
+
+def ajustar_horas(plano: dict) -> dict:
+    """Deixa as horas coerentes: todas as disciplinas cabem no mesmo número de semanas.
+
+    A IA costuma devolver total_hours e weekly_hours que não fecham (ex.: 32 h a
+    1 h por semana num plano de 16 semanas). Aqui as semanas do plano saem da
+    soma das horas totais dividida pela soma das horas semanais, e cada
+    disciplina recebe total = horas por semana x semanas.
+    """
+    disciplinas = [d for d in plano.get('disciplines') or [] if isinstance(d, dict)]
+
+    def _num(v):
+        try:
+            return max(float(v or 0), 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    soma_semanal = sum(_num(d.get('weekly_hours')) for d in disciplinas)
+    soma_total = sum(_num(d.get('total_hours')) for d in disciplinas)
+    if not disciplinas or soma_semanal <= 0 or soma_total <= 0:
+        return plano
+
+    semanas = max(round(soma_total / soma_semanal), 1)
+    for d in disciplinas:
+        d['weekly_hours'] = _num(d.get('weekly_hours'))
+        total = round(d['weekly_hours'] * semanas, 1)
+        d['total_hours'] = int(total) if total.is_integer() else total
+
+    plano['weekly_hours'] = _arredonda_meia(soma_semanal)
+    plano['daily_hours'] = _arredonda_meia(soma_semanal / 6) or 0.5
+    plano['total_hours'] = sum(d['total_hours'] for d in disciplinas)
+    return plano
+
+
 def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     """Retorna dict pronto para salvar como StudyPlan + disciplinas + tópicos."""
     text = _extract_pdf_text(pdf_bytes)
@@ -188,7 +229,7 @@ def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
         raise ValueError('Resposta inesperada do agente de geracao de plano')
-    return result
+    return ajustar_horas(result)
 
 
 def generate_plan_from_quiz(quiz_data: dict) -> dict:
@@ -223,4 +264,4 @@ def generate_plan_from_quiz(quiz_data: dict) -> dict:
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
         raise ValueError('Resposta inesperada do agente de geracao de plano')
-    return result
+    return ajustar_horas(result)
