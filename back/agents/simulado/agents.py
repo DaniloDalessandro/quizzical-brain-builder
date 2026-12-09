@@ -392,12 +392,17 @@ CAMPOS DO JSON:
   NUNCA estime nem distribua proporcionalmente: se o edital não informar, use 0.
 - total_questoes: total de questões da prova objetiva do cargo, copiado do quadro de provas (0 se não informado).
   Só disciplinas da prova OBJETIVA entram em "disciplines" (redação/discursiva/títulos ficam de fora).
-- topics: conteúdo programático real (mínimo 3, máximo 12 por disciplina).
+- topics: conteúdo programático real (mínimo 3, máximo 12 por disciplina). Cada tópico é curto
+  (até 12 palavras). Com mais de 8 disciplinas, no máximo 8 tópicos por disciplina: a resposta
+  inteira precisa caber, senão o JSON é cortado e a leitura se perde.
 - grupos: só quando o quadro da prova objetiva der o número de questões por GRUPO/BLOCO e não por
   disciplina (ex.: "Grupo I – 25 questões: Direito Constitucional; Direito Administrativo").
   Um item por grupo com nome, total_questoes e a lista de disciplinas do grupo. Nesse caso liste
   TODAS as disciplinas de todos os grupos em "disciplines", com question_count 0 (nunca estime) e
   os tópicos do conteúdo programático de cada uma. Vazio quando o quadro já dá o número de cada disciplina.
+  A tabela do quadro pode continuar na página seguinte, depois do cabeçalho repetido
+  ("PROVA/TIPO GRUPO ÁREA DE CONHECIMENTO..."): as disciplinas que aparecem logo depois desse
+  cabeçalho, antes da próxima prova (ex.: discursiva), ainda são do último grupo.
 
 FORMATO: responda SOMENTE com JSON válido. Nenhum texto antes ou depois.
 """
@@ -453,17 +458,52 @@ class EditalReaderAgent:
                 break
             log.warning('edital_reader_sem_disciplinas', job_id=ctx.job_id, tentativa=attempt)
 
+        pelo_quadro = False
+        if not data.get('disciplines') and ctx.cargo_hint:
+            data, pelo_quadro = self._pelo_quadro(ctx, data)
+
         if not data.get('disciplines'):
             raise ValueError('Nenhuma disciplina identificada no edital.')
 
         if ctx.cargo_hint:
             # Leitura já focada no cargo: o ContentExtractor não precisa refazer
             ctx.cargo_focus_read = True
+        if pelo_quadro:
+            log.info('edital_reader_pelo_quadro', job_id=ctx.job_id, disciplines=len(data['disciplines']))
         ctx.analysis    = data
         ctx.disciplines = data.get('disciplines', [])
         log.info('edital_read', job_id=ctx.job_id, disciplines=len(ctx.disciplines),
                  cargos=len(data.get('cargos_disponiveis', [])), banca=ctx.banca_name)
         return ctx
+
+    @staticmethod
+    def _pelo_quadro(ctx: AgentContext, data: dict) -> tuple[dict, bool]:
+        """
+        Última tentativa quando a leitura completa não trouxe disciplinas: lê só o quadro de
+        provas do cargo (resposta curta, sem tópicos). Edital com muitas disciplinas, como a
+        DPE/RN (12 disciplinas de Direito, 4 grupos), às vezes estoura o limite de saída do
+        modelo na leitura completa e o JSON vem cortado. O quadro dá as disciplinas, os
+        números e os grupos; sem tópicos, as questões seguem o nome da disciplina.
+        """
+        quadro = EditalCheckAgent._ler_quadro(ctx, ctx.cargo_hint)
+        if not quadro:
+            return data, False
+        discs = [
+            {'name': d['name'].strip(), 'question_count': int(d.get('question_count') or 0),
+             'topics': [], 'peso': float(d.get('peso') or 0) or 1.0}
+            for d in quadro.get('disciplinas') or [] if (d.get('name') or '').strip()
+        ]
+        grupos = quadro.get('grupos') or []
+        if grupos:
+            discs = repartir_por_grupo(discs, grupos)
+        if not discs:
+            return data, False
+        novo = dict(data or {})
+        novo['disciplines'] = discs
+        novo['grupos'] = grupos or novo.get('grupos') or []
+        if not novo.get('total_questoes'):
+            novo['total_questoes'] = int(quadro.get('total_questoes') or 0) or _total_grupos(grupos)
+        return novo, True
 
     @staticmethod
     def build_prompt(edital_text: str, cargo_hint: str = '') -> str:
@@ -826,6 +866,8 @@ _QUADRO_MARKERS = [
     'QUADRO DE PROVAS', 'QUADRO DAS PROVAS', 'DAS PROVAS', 'PROVA OBJETIVA', 'PROVAS OBJETIVAS',
     'NÚMERO DE QUESTÕES', 'NUMERO DE QUESTOES', 'Nº DE QUESTÕES', 'N° DE QUESTÕES', 'NO DE QUESTÕES',
     'QUANTIDADE DE QUESTÕES', 'TOTAL DE QUESTÕES', 'QUANTIDADE DE ITENS', 'NÚMERO DE ITENS',
+    # Cebraspe: o PDF quebra o cabeçalho "NÚMERO DE QUESTÕES" em linhas ("NÚMERO DE / PROVA/TIPO ...")
+    'PROVA/TIPO', 'ÁREA DE CONHECIMENTO',
 ]
 _QUADRO_WINDOW_CHARS = 5_000
 _CHECK_ATTEMPTS      = 2
@@ -845,6 +887,9 @@ REGRAS:
 - Se o quadro só der o número de questões por GRUPO/BLOCO (ex.: "Grupo I – 25 questões"), preencha
   "grupos" com nome, total e as disciplinas de cada grupo, e liste essas disciplinas em "disciplinas"
   com question_count 0. Não reparta o total do grupo.
+  A tabela do quadro pode continuar na página seguinte, depois do cabeçalho repetido
+  ("PROVA/TIPO GRUPO ÁREA DE CONHECIMENTO..."): as disciplinas que aparecem logo depois desse
+  cabeçalho, antes da próxima prova (ex.: discursiva), ainda são do último grupo.
 """
 
 _CHECK_PROMPT = """\
