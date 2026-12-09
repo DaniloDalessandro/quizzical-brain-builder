@@ -256,6 +256,23 @@ def _build_cargo_context(text: str, cargo: str, max_chars: int = 120_000) -> str
     )
     return (text[:base_end] + extra)[:max_chars]
 
+def _cabe(valor, model, campo: str) -> str:
+    """
+    Corta o texto no tamanho da coluna do banco (CharField max_length), na última
+    palavra inteira, com reticências. Sem isso o Postgres recusa o simulado inteiro
+    no último passo ("value too long for type character varying(200)"), como
+    aconteceu com o título do edital da DPE/RN.
+    """
+    texto = re.sub(r'\s+', ' ', str(valor or '')).strip()
+    limite = model._meta.get_field(campo).max_length
+    if not limite or len(texto) <= limite:
+        return texto
+    corte = texto[:limite - 1]
+    if ' ' in corte[limite // 2:]:
+        corte = corte[:corte.rfind(' ')]
+    return corte.rstrip(' ,;:-–') + '…'
+
+
 # ── Agno Agent factory ────────────────────────────────────────────────────────
 
 def _get_api_key() -> str:
@@ -2376,16 +2393,16 @@ class AssemblerAgent:
                 creator            = user,
                 created_by         = user,
                 updated_by         = user,
-                title              = title[:255],
+                title              = _cabe(title, Quiz, 'title'),
                 description        = (
                     f'Simulado gerado automaticamente pelo Nexus AI. '
                     f'Cargo: {ctx.cargo_final}. '
                     f'Banca: {nome_banca_curto(ctx.banca_name, ctx.banca_sigla) or "Não identificada"}.'
                     + (f' {AVISO_DIVISAO_ESTIMADA}' if ctx.verificacao_edital.get('estimada') else '')
                 ),
-                cargo              = ctx.cargo_final,
-                orgao              = ctx.analysis.get('orgao', ''),
-                edital             = (ctx.edital_metadata or {}).get('edital_number', ''),
+                cargo              = _cabe(ctx.cargo_final, Quiz, 'cargo'),
+                orgao              = _cabe(ctx.analysis.get('orgao', ''), Quiz, 'orgao'),
+                edital             = _cabe((ctx.edital_metadata or {}).get('edital_number', ''), Quiz, 'edital'),
                 nature             = nature_obj,
                 banca              = banca_obj,
                 status             = 'published',
@@ -2414,7 +2431,7 @@ class AssemblerAgent:
                 city_name, state_code = _parse_localidade(ctx.localidade_hint)
                 QuizLocality.objects.create(
                     quiz                = quiz,
-                    city_name           = city_name,
+                    city_name           = _cabe(city_name, QuizLocality, 'city_name'),
                     state_code          = state_code,
                     state_name          = _state_name_from_code(state_code),
                     immediate_vacancies = ctx.localidade_vagas or 0,
