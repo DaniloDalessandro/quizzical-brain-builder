@@ -2,6 +2,7 @@ from django.urls import include, path
 from . import views
 from . import ai_views
 from . import feedback_views
+from . import relatorio_desempenho
 
 urlpatterns = [
     # ── Quiz CRUD ─────────────────────────────────────────────────────────────
@@ -57,6 +58,7 @@ urlpatterns = [
     # ── Feedback Inteligente ──────────────────────────────────────────────────
     path('<uuid:quiz_id>/meu-desempenho/', feedback_views.UserPerformanceView.as_view(), name='user-performance'),
     path('<uuid:quiz_id>/feedback/',       feedback_views.FeedbackChatView.as_view(),    name='feedback-chat'),
+    path('<uuid:quiz_id>/relatorio-desempenho/', relatorio_desempenho.RelatorioDesempenhoView.as_view(), name='relatorio-desempenho'),
 
     # ── User Search (autocomplete convites)
     path('users/search/', views.UserSearchView.as_view(), name='users-search'),

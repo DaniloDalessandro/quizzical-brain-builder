@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { API } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { downloadDesempenhoPDF } from '@/components/quiz/DesempenhoPDF';
+import { PROFESSOR_NOME, ProfessorTitoAvatar } from '@/components/quiz/ProfessorTito';
 import {
   BrainCircuit, CheckCircle2, AlertTriangle, BookOpen, Zap,
   ChevronLeft, ChevronRight, Sparkles, FileDown, RotateCcw,
@@ -166,32 +168,6 @@ function SectionBody({ text, accent }: { text: string; accent: string }) {
 
 /* ─── PDF generator ──────────────────────────────────────────────────────── */
 
-function sectionToHtml(text: string): string {
-  const lines = text.split('\n').filter(l => l.trim()); let html = ''; let inList = false;
-  for (const line of lines) {
-    const isBullet = line.startsWith('- ') || line.startsWith('* ') || /^\d+\.\s/.test(line);
-    const content = line.replace(/^[-*]\s|^\d+\.\s/, '').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    if (isBullet) { if (!inList) { html += '<ul style="margin:8px 0;padding-left:20px">'; inList = true; } html += `<li style="margin-bottom:5px;font-size:13px;line-height:1.6">${content}</li>`; }
-    else { if (inList) { html += '</ul>'; inList = false; } html += `<p style="margin:5px 0;font-size:13px;line-height:1.6">${content}</p>`; }
-  }
-  if (inList) html += '</ul>'; return html;
-}
-function buildPdfHtml(perf: PerformanceData, report: string, discStats: DiscStat[], avgPct: number, bestPct: number): string {
-  const sections = parseReportSections(report);
-  const date = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
-  const colors: Record<string, string> = { diagnostico: '#7c3aed', fortes: '#059669', criticos: '#dc2626', estudar: '#d97706', plano: '#2563eb' };
-  const slidesHtml = SLIDES.map(s => {
-    const c = findSection(sections, s.keywords);
-    if (!c) return '';
-    return `<div style="margin-bottom:28px;page-break-inside:avoid"><h2 style="font-size:15px;font-weight:700;color:${colors[s.key]};margin:0 0 10px;padding-bottom:8px;border-bottom:2px solid #e5e7eb">${s.label}</h2><div>${sectionToHtml(c)}</div></div>`;
-  }).join('');
-  const discRows = discStats.map(d => {
-    const cls = d.pct >= 70 ? 'color:#059669;font-weight:600' : d.pct >= 50 ? 'color:#d97706;font-weight:600' : 'color:#dc2626;font-weight:600';
-    return `<tr><td style="padding:8px 12px;border-bottom:1px solid #f3f4f6;font-size:13px">${d.name}</td><td style="padding:8px 12px;border-bottom:1px solid #f3f4f6;font-size:13px;text-align:center">${d.correct}/${d.total}</td><td style="padding:8px 12px;border-bottom:1px solid #f3f4f6;text-align:center;${cls}">${d.pct}%</td></tr>`;
-  }).join('');
-  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Análise - ${perf.quiz.title}</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;background:#fff}.page{max-width:800px;margin:0 auto;padding:48px 40px}.header{border-bottom:3px solid #7c3aed;padding-bottom:20px;margin-bottom:32px}.brand{font-size:11px;font-weight:700;color:#7c3aed;letter-spacing:.1em;text-transform:uppercase;margin-bottom:8px}h1{font-size:26px;font-weight:800;color:#1e1b4b;margin-bottom:4px}.sub{font-size:14px;color:#6b7280}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:36px}.stat{background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;text-align:center}.sv{font-size:22px;font-weight:800;color:#1e1b4b}.sl{font-size:11px;color:#9ca3af;margin-top:2px}table{width:100%;border-collapse:collapse}th{background:#f3f4f6;padding:8px 12px;text-align:left;font-size:11px;color:#6b7280;font-weight:600;text-transform:uppercase}td{padding:8px 12px;border-bottom:1px solid #f3f4f6}.footer{margin-top:40px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af;text-align:center}@media print{.page{padding:20px}}</style></head><body><div class="page"><div class="header"><div class="brand">NexusIA - Relatório de Desempenho</div><h1>${perf.quiz.title}</h1><div class="sub">Gerado em ${date} · ${perf.completed_count} tentativa${perf.completed_count !== 1 ? 's' : ''}</div></div><div class="stats"><div class="stat"><div class="sv">${avgPct}%</div><div class="sl">Média</div></div><div class="stat"><div class="sv">${bestPct}%</div><div class="sl">Melhor</div></div><div class="stat"><div class="sv">${perf.completed_count}</div><div class="sl">Tentativas</div></div><div class="stat"><div class="sv">${perf.quiz.question_count}</div><div class="sl">Questões</div></div></div><div>${slidesHtml}</div>${discStats.length > 0 ? `<div style="page-break-inside:avoid;margin-top:36px"><h2 style="font-size:15px;font-weight:700;color:#111827;margin:0 0 12px">Por disciplina</h2><table><thead><tr><th>Disciplina</th><th style="text-align:center">Acertos</th><th style="text-align:center">%</th></tr></thead><tbody>${discRows}</tbody></table></div>` : ''}<div class="footer">Gerado por Prof. Nexus · Inteligência Artificial</div></div></body></html>`;
-}
-
 /* ─── Sparkline ──────────────────────────────────────────────────────────── */
 
 function Sparkline({ vals }: { vals: number[] }) {
@@ -231,11 +207,9 @@ function LoadingScreen() {
     <div className="flex-1 flex items-center justify-center p-6" style={{ background: 'hsl(var(--background))' }}>
       <div className="w-full max-w-sm bg-white rounded-2xl border p-8 space-y-6" style={{ borderColor: 'hsl(var(--border))' }}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'hsl(var(--primary) / 0.1)' }}>
-            <BrainCircuit className="h-5 w-5" style={{ color: 'hsl(var(--primary))' }} />
-          </div>
+          <ProfessorTitoAvatar size={48} />
           <div>
-            <p className="text-sm font-bold" style={{ color: 'hsl(var(--text-strong))' }}>Prof. Nexus</p>
+            <p className="text-sm font-bold" style={{ color: 'hsl(var(--text-strong))' }}>{PROFESSOR_NOME}</p>
             <p className="text-xs flex items-center gap-1" style={{ color: 'hsl(var(--text-muted))' }}>
               <Loader2 className="h-3 w-3 animate-spin" />Gerando sua análise...
             </p>
@@ -322,7 +296,7 @@ export default function FeedbackPage() {
 
   const discStats      = useMemo(() => perf ? calcDiscStats(perf.participations) : [], [perf]);
   const avgPct         = useMemo(() => perf?.participations.length ? Math.round(perf.participations.reduce((s, p) => s + p.percentage, 0) / perf.participations.length) : 0, [perf]);
-  const bestPct        = useMemo(() => perf?.participations.length ? Math.max(...perf.participations.map(p => p.percentage)) : 0, [perf]);
+  const bestPct        = useMemo(() => perf?.participations.length ? Math.round(Math.max(...perf.participations.map(p => p.percentage))) : 0, [perf]);
   const evolution      = useMemo(() => perf && perf.participations.length >= 2 ? perf.participations[perf.participations.length - 1].percentage - perf.participations[0].percentage : null, [perf]);
   const criticalDiscs  = useMemo(() => discStats.filter(d => d.pct < 60).length, [discStats]);
   const parsedSections = useMemo<Record<string, string>>(() => report ? parseReportSections(report) : {}, [report]);
@@ -334,10 +308,15 @@ export default function FeedbackPage() {
   const sparkVals = useMemo(() => perf ? perf.participations.map(p => p.percentage) : [], [perf]);
   const lastPartId = perf?.participations[perf.participations.length - 1]?.id;
 
-  const handlePDF = () => {
-    if (!perf || !report) return;
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(buildPdfHtml(perf, report, discStats, avgPct, bestPct)); w.document.close(); setTimeout(() => w.print(), 600); }
+  const [baixandoPdf, setBaixandoPdf] = useState(false);
+  const handlePDF = async () => {
+    if (!perf?.has_completed || baixandoPdf) return;
+    setBaixandoPdf(true);
+    try {
+      await downloadDesempenhoPDF(quizId);
+    } catch (err: unknown) {
+      toast.error('Erro ao gerar o PDF', { description: err instanceof Error ? err.message : 'Tente de novo.' });
+    } finally { setBaixandoPdf(false); }
   };
 
   const goSlide = (i: number) => setActiveSlide(Math.max(0, Math.min(SLIDES.length - 1, i)));
@@ -464,12 +443,10 @@ export default function FeedbackPage() {
             {/* ══════════ TOPBAR ══════════ */}
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--gradient-brand)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 5px 14px hsl(var(--primary) / 0.35)' }}>
-                  <BrainCircuit className="h-5 w-5 text-white" />
-                </div>
+                <ProfessorTitoAvatar size={44} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 15, fontWeight: 900, color: 'hsl(var(--text-strong))', whiteSpace: 'nowrap' }}>Análise do Prof. Nexus</span>
+                    <span style={{ fontSize: 15, fontWeight: 900, color: 'hsl(var(--text-strong))', whiteSpace: 'nowrap' }}>Análise do {PROFESSOR_NOME}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'hsl(var(--primary) / 0.1)', color: 'hsl(260 100% 40%)', fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 9999, flexShrink: 0 }}>
                       <Sparkles className="h-2.5 w-2.5" />IA
                     </span>
@@ -478,8 +455,9 @@ export default function FeedbackPage() {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                <button onClick={handlePDF} style={topBtn(false)}>
-                  <FileDown className="h-3.5 w-3.5" />PDF
+                <button onClick={handlePDF} disabled={baixandoPdf} style={topBtn(false)}>
+                  {baixandoPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
+                  {baixandoPdf ? 'Gerando...' : 'PDF'}
                 </button>
                 <button
                   onClick={() => { if (cacheKey) { try { localStorage.removeItem(cacheKey); } catch { /* ignore */ } } setReport(null); hasGeneratedRef.current = null; generateReport(); }}
@@ -623,7 +601,7 @@ export default function FeedbackPage() {
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 20, paddingTop: 14, borderTop: '1px solid hsl(var(--border) / 0.6)', fontSize: 10.5, color: 'hsl(var(--text-muted))' }}>
                       <Sparkles className="h-3 w-3" style={{ color: 'hsl(var(--primary))' }} />
-                      Gerado por Prof. Nexus · Inteligência Artificial
+                      Gerado por {PROFESSOR_NOME} · Inteligência Artificial
                     </div>
                   </div>
                 </div>

@@ -299,7 +299,11 @@ class FeedbackChatView(APIView):
             '- Seja especifico: cite disciplinas e percentuais concretos\n'
             '- Use **negrito** para destacar dados numericos importantes\n'
             '- Maximo de 5 bullets por secao para manter clareza\n'
-            '- Linguagem clara e acessivel\n\n'
+            '- Linguagem clara e acessivel\n'
+            '- O Plano de Acao segue o ciclo de estudos: nada de cronograma por dia da semana; '
+            'use estudo reverso nas disciplinas abaixo de 75%, revisoes em 24 h, 7 dias e 30 dias '
+            'e pratique sempre em simulados no NexusIA\n'
+            '- Nao use emoji, nao assine o texto e nao comente o tempo de prova\n\n'
             f'DADOS DO CANDIDATO:\n{summary}'
         )
 

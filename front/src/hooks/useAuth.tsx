@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 import { API } from '@/lib/api';
+import { instalarRenovacaoDeSessao } from '@/lib/renovaSessao';
 import { resetTrialBannerDismissal } from '@/lib/trialBanner';
 
 interface User { id: string; email: string; }
@@ -137,8 +138,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Verificação inicial
-  useEffect(() => { loadMe(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Renova o access_token no 401 (ver lib/renovaSessao) e só desloga quando a
+  // renovação falha. Instalado antes da verificação inicial para ela já usar.
+  useEffect(() => {
+    const desfaz = instalarRenovacaoDeSessao(() => {
+      setUser(null);
+      setProfile(null);
+      setRoles([]);
+    });
+    loadMe();
+    return desfaz;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-valida sessão a cada 4 minutos em background
   useEffect(() => {
@@ -153,21 +163,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Intercepta qualquer chamada fetch que retorne 401 e desloga imediatamente
-  useEffect(() => {
-    const orig = window.fetch;
-    window.fetch = async (...args: Parameters<typeof fetch>) => {
-      const res = await orig(...args);
-      if (res.status === 401) {
-        setUser(null);
-        setProfile(null);
-        setRoles([]);
-      }
-      return res;
-    };
-    return () => { window.fetch = orig; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signIn = async (email: string, password: string) => {
