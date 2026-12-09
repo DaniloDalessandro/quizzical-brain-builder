@@ -401,9 +401,17 @@ class EditalReaderAgent:
     @staticmethod
     def _read(prompt: str, job_id: str) -> dict:
         agent = _make_agent(_READER_INSTRUCTIONS, EditalAnalysis, max_tokens=8192)
+        estruturado: dict = {}
         try:
             result: EditalAnalysis = _run_agent(agent, prompt, EditalAnalysis)
-            return result.model_dump()
+            estruturado = result.model_dump()
+            if estruturado.get('disciplines'):
+                return estruturado
+            # Com o schema forçado o modelo às vezes devolve "disciplines": [] quando o
+            # edital não traz o quadro de questões (ex.: UFF 212/2016). Sem disciplinas o
+            # job inteiro falhava; a leitura livre costuma listá-las (com 0 questões,
+            # que o montador completa).
+            log.warning('edital_reader_schema_sem_disciplinas', job_id=job_id)
         except Exception as exc:
             log.warning('edital_reader_fallback', error=str(exc), job_id=job_id)
         # Fallback: sem schema forçado, parseia JSON manualmente
@@ -413,10 +421,17 @@ class EditalReaderAgent:
             raw = _run_agent(agent_plain, prompt)
         except Exception as exc:
             log.warning('edital_reader_plain_falhou', error=str(exc), job_id=job_id)
-            return {}
+            return estruturado
         from agents.tools.llm import parse_json
         data = parse_json(raw)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict) or not data.get('disciplines'):
+            return estruturado
+        # Mantém os campos que a leitura estruturada já trouxe e usa as disciplinas da livre.
+        junto = {**estruturado, **{k: v for k, v in data.items() if v not in (None, '', [], {})}}
+        try:
+            return EditalAnalysis.model_validate(junto).model_dump()  # mesmos campos/defaults do schema
+        except Exception:
+            return junto
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
