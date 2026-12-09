@@ -44,6 +44,7 @@ interface Report {
   total_banco:            number;
   total_geradas:          number;
   aderencia_pct:          number;
+  aviso_divisao?:         string;
   simulado_id:            string;
   simulado_title:         string;
   disciplines:            { name: string; needed: number; found_in_bank: number; generated: number; total: number }[];
@@ -1583,6 +1584,14 @@ export function CreateQuizWithAiDialog({
                       </div>
                     ))}
                   </div>
+
+                  {/* Edital que só dá o total por grupo: a divisão por disciplina foi estimada */}
+                  {report.aviso_divisao && (
+                    <div role="note" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                      <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <p>{report.aviso_divisao}</p>
+                    </div>
+                  )}
 
                   {/* Dados do concurso */}
                   <div>

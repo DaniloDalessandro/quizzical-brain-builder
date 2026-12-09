@@ -275,7 +275,8 @@ class SimuladoOrchestrator:
         self._emit(
             pct_e,
             f'Edital conferido: {ctx.total_edital} questões em {len(ctx.disciplines)} disciplina(s) - '
-            + ', '.join(f'{d.get("name")}: {d.get("question_count")}' for d in ctx.disciplines),
+            + ', '.join(f'{d.get("name")}: {d.get("question_count")}' for d in ctx.disciplines)
+            + (f' ({ctx.verificacao_edital["aviso"]})' if ctx.verificacao_edital.get('aviso') else ''),
             'checking_done',
         )
 
