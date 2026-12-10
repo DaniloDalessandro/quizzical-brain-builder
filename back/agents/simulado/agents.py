@@ -2720,8 +2720,10 @@ class AssemblerAgent:
     @classmethod
     def _save_question(cls, q: dict, disc_obj, nature_obj, banca_obj, user):
         from django.utils.text import slugify as _slugify
+        from quizzes.enunciado import remover_alternativas_do_enunciado
         from quizzes.models import Option, Question
-        text = (q.get('text') or '').strip()
+        # Enunciado nunca leva as alternativas (elas vão em Option).
+        text = remover_alternativas_do_enunciado((q.get('text') or '').strip(), q.get('options') or [])
         if not text:
             return None
         existente = (Question.objects.filter(text__iexact=text, is_active=True)
