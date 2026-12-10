@@ -20,6 +20,8 @@ from django.conf import settings as django_settings
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.utils import timezone
+
+from quizzes.enunciado import remover_alternativas_do_enunciado
 from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -1047,7 +1049,8 @@ def _normalize_questions(
 
     for i, q in enumerate(questions):
         confidence = float(q.get('confidence') or 0.85)
-        text = (q.get('text') or '').strip()
+        # Enunciado nunca leva as alternativas (elas já vêm em options).
+        text = remover_alternativas_do_enunciado((q.get('text') or '').strip(), q.get('options') or [])
 
         # Detecta TODAS as imagens referenciadas nesta questão
         # e usa a primeira com bytes disponíveis como preview.
@@ -1525,6 +1528,7 @@ class AiQuestionConfirmView(APIView):
 
     def _save_question(self, q: dict, user, job_images: 'dict[str, bytes]' = None) -> str:
         text = re.sub(r'\[IMAGEM_\d+\]', '', (q.get('text') or '')).strip()
+        text = remover_alternativas_do_enunciado(text, q.get('options') or [])
         if not text:
             raise ValueError('Enunciado vazio.')
 

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.db.models import Sum
 from .models import Quiz, Question, Option, Discipline, QuizNature, QuizQuestion, QuizDiscipline, QuizLocality, Tag, Banca, QuizInvite, Notification, UserQuizShortcut, GlobalNotice, ScoringRule
+from .enunciado import remover_alternativas_do_enunciado
 
 
 # ─── Option ───────────────────────────────────────────────────────────────────
@@ -133,6 +134,7 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         tags_data    = validated_data.pop('tags', [])
         validated_data.pop('remover_imagem', None)
         validated_data['points'] = 1
+        validated_data['text'] = remover_alternativas_do_enunciado(validated_data.get('text', ''), options_data)
         question = Question.objects.create(**validated_data)
         question.tags.set(tags_data)
         for i, opt in enumerate(options_data):
@@ -145,6 +147,10 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         if validated_data.pop('remover_imagem', False) and instance.image:
             instance.image = None
         validated_data['points'] = 1
+        opcoes = options_data if options_data is not None else list(instance.options.all())
+        validated_data['text'] = remover_alternativas_do_enunciado(
+            validated_data.get('text', instance.text), opcoes,
+        )
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
