@@ -33,6 +33,11 @@ def test_formatos_a_parenteses_e_quebra_de_linha():
     assert remover(t, [{'text': 'Um'}, {'text': 'Dois'}]) == 'Assinale a correta.'
 
 
+def test_alternativa_cadastrada_com_a_letra_na_frente():
+    com_letra = [f'({l}) {o}' for l, o in zip('ABCDE', OPCOES)]
+    assert remover(COLADO, com_letra) == ENUNCIADO
+
+
 def test_na_duvida_nao_mexe():
     # Alternativas diferentes das opções
     assert remover('Sobre a lei, (A) é falso que x (B) y', ['Rio', 'SP']) == 'Sobre a lei, (A) é falso que x (B) y'

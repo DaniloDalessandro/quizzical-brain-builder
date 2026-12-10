@@ -30,12 +30,18 @@ def _norm(texto: str) -> str:
     return t.strip(' \t\n.;,:')
 
 
+_LETRA_NA_FRENTE = re.compile(r'^\s*(?:[\(\[]\s*[A-Ja-j]\s*[\)\]]|[A-Ja-j]\s*[\)\.\-–—:](?=\s))\s*')
+
+
 def _texto_da_alternativa(opcao) -> str:
     if isinstance(opcao, dict):
-        return opcao.get('text') or ''
-    if hasattr(opcao, 'text'):
-        return opcao.text or ''
-    return opcao or ''
+        t = opcao.get('text') or ''
+    elif hasattr(opcao, 'text'):
+        t = opcao.text or ''
+    else:
+        t = opcao or ''
+    # Alternativa cadastrada como "(A) texto": compara sem a letra.
+    return _LETRA_NA_FRENTE.sub('', t, count=1)
 
 
 def _confere(trecho: str, alternativa: str) -> bool:
