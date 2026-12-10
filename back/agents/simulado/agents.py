@@ -126,6 +126,22 @@ _CONTEUDO_MARKERS = [
     'alternativas (A', 'DA PROVA OBJETIVA',
 ]
 
+# Cabeçalhos do quadro de provas (nº de questões). Lidos antes de tudo: sem eles a leitura
+# não acha a distribuição da prova (ex.: DPE/RN, quadro 7.1 na posição ~106 mil).
+_QUADRO_CARGO_MARKERS = [
+    'NÚMERO DE QUESTÕES', 'Nº DE QUESTÕES', 'N° DE QUESTÕES', 'QUANTIDADE DE QUESTÕES',
+    'TOTAL DE QUESTÕES', 'QUANTIDADE DE ITENS', 'NÚMERO DE ITENS', 'QUADRO DE PROVAS', 'QUADRO DAS PROVAS',
+    # Cebraspe: cabeçalho "PROVA/TIPO | GRUPO | ÁREA DE CONHECIMENTO | NÚMERO DE QUESTÕES",
+    # que o PDF costuma quebrar em linhas fora de ordem
+    'PROVA/TIPO', 'ÁREA DE CONHECIMENTO',
+]
+_QUADRO_CARGO_WINDOW_CHARS = 4_000
+_QUADRO_CARGO_MAX_WINDOWS  = 4
+# Edital de um cargo só cita o cargo o tempo todo: as janelas do cargo não ajudam e
+# o conteúdo programático (anexo) passa a ter prioridade, com janela maior.
+_CARGO_MENCOES_UBIQUO      = 12
+_CONTEUDO_WINDOW_UBIQUO    = 30_000
+
 _CARGO_BASE_CHARS     = 60_000   # início do edital: órgão, banca, quadro de provas
 _CARGO_WINDOW_CHARS   = 7_000    # trecho lido a partir de cada menção ao cargo
 _CONTEUDO_WINDOW_CHARS = 5_000   # trecho lido a partir de cada cabeçalho de conteúdo
@@ -173,40 +189,89 @@ def _build_cargo_context(text: str, cargo: str, max_chars: int = 120_000) -> str
         if end > start:
             windows.append((start, end, label))
 
-    for m in pattern.finditer(text, base_end):
+    mencoes = list(pattern.finditer(text, base_end))
+    ubiquo = len(mencoes) > _CARGO_MENCOES_UBIQUO
+    for m in mencoes:
         add(m.start(), _CARGO_WINDOW_CHARS, f'CARGO: {cargo}')
-    for marker in _CONTEUDO_MARKERS:
+    n_quadro = 0
+    for marker in _QUADRO_CARGO_MARKERS:
         mp = _flex_pattern(marker)
         for m in mp.finditer(text, base_end):
-            add(m.start(), _CONTEUDO_WINDOW_CHARS, marker)
+            if n_quadro >= _QUADRO_CARGO_MAX_WINDOWS:
+                break
+            add(m.start(), _QUADRO_CARGO_WINDOW_CHARS, 'QUADRO')
+            n_quadro += 1
+    for marker in _CONTEUDO_MARKERS:
+        mp = _flex_pattern(marker)
+        tamanho = _CONTEUDO_WINDOW_UBIQUO if ubiquo else _CONTEUDO_WINDOW_CHARS
+        for m in mp.finditer(text, base_end):
+            add(m.start(), tamanho, marker)
 
-    # Une janelas sobrepostas, priorizando as do cargo quando o espaço acabar
+    # Prioridade ao juntar janelas sobrepostas e ao gastar o orçamento:
+    # quadro de provas > cargo > conteúdo (num edital de um cargo só: quadro > conteúdo > cargo)
+    rank = {'QUADRO': 0, 'CARGO': 2 if ubiquo else 1}
+
+    def prio(label: str) -> int:
+        return rank.get('CARGO' if label.startswith('CARGO') else label, 1 if ubiquo else 2)
+
     windows.sort()
     merged: list[list] = []
     for start, end, label in windows:
         if merged and start <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], end)
-            if label.startswith('CARGO') and not merged[-1][2].startswith('CARGO'):
+            if prio(label) < prio(merged[-1][2]):
                 merged[-1][2] = label
         else:
             merged.append([start, end, label])
 
     budget = max_chars - base_end
-    cargo_parts   = [w for w in merged if w[2].startswith('CARGO')]
-    outras_partes = [w for w in merged if not w[2].startswith('CARGO')]
     chosen: list[list] = []
-    for w in cargo_parts + outras_partes:
+    for w in sorted(merged, key=lambda w: (prio(w[2]), w[0])):
         size = w[1] - w[0]
         if size <= budget:
             chosen.append(w)
             budget -= size
+
+    # Sobrou orçamento: estica os trechos de conteúdo programático, do fim do edital para o
+    # começo (o anexo com os tópicos de todas as disciplinas costuma ficar no fim).
+    for w in sorted(chosen, key=lambda w: -w[0]):
+        if budget <= 0:
+            break
+        if w[2] == 'QUADRO' or w[2].startswith('CARGO'):
+            continue
+        novo_fim = min(len(text), w[1] + budget)
+        budget -= novo_fim - w[1]
+        w[1] = novo_fim
     chosen.sort()
+    unidos: list[list] = []
+    for w in chosen:
+        if unidos and w[0] <= unidos[-1][1]:
+            unidos[-1][1] = max(unidos[-1][1], w[1])
+        else:
+            unidos.append(list(w))
 
     extra = ''.join(
         f'\n\n[...TRECHO ({label}, posição {start})...]\n{text[start:end]}'
-        for start, end, label in chosen
+        for start, end, label in unidos
     )
     return (text[:base_end] + extra)[:max_chars]
+
+def _cabe(valor, model, campo: str) -> str:
+    """
+    Corta o texto no tamanho da coluna do banco (CharField max_length), na última
+    palavra inteira, com reticências. Sem isso o Postgres recusa o simulado inteiro
+    no último passo ("value too long for type character varying(200)"), como
+    aconteceu com o título do edital da DPE/RN.
+    """
+    texto = re.sub(r'\s+', ' ', str(valor or '')).strip()
+    limite = model._meta.get_field(campo).max_length
+    if not limite or len(texto) <= limite:
+        return texto
+    corte = texto[:limite - 1]
+    if ' ' in corte[limite // 2:]:
+        corte = corte[:corte.rfind(' ')]
+    return corte.rstrip(' ,;:-–') + '…'
+
 
 # ── Agno Agent factory ────────────────────────────────────────────────────────
 
@@ -327,7 +392,17 @@ CAMPOS DO JSON:
   NUNCA estime nem distribua proporcionalmente: se o edital não informar, use 0.
 - total_questoes: total de questões da prova objetiva do cargo, copiado do quadro de provas (0 se não informado).
   Só disciplinas da prova OBJETIVA entram em "disciplines" (redação/discursiva/títulos ficam de fora).
-- topics: conteúdo programático real (mínimo 3, máximo 12 por disciplina).
+- topics: conteúdo programático real (mínimo 3, máximo 12 por disciplina). Cada tópico é curto
+  (até 12 palavras). Com mais de 8 disciplinas, no máximo 8 tópicos por disciplina: a resposta
+  inteira precisa caber, senão o JSON é cortado e a leitura se perde.
+- grupos: só quando o quadro da prova objetiva der o número de questões por GRUPO/BLOCO e não por
+  disciplina (ex.: "Grupo I – 25 questões: Direito Constitucional; Direito Administrativo").
+  Um item por grupo com nome, total_questoes e a lista de disciplinas do grupo. Nesse caso liste
+  TODAS as disciplinas de todos os grupos em "disciplines", com question_count 0 (nunca estime) e
+  os tópicos do conteúdo programático de cada uma. Vazio quando o quadro já dá o número de cada disciplina.
+  A tabela do quadro pode continuar na página seguinte, depois do cabeçalho repetido
+  ("PROVA/TIPO GRUPO ÁREA DE CONHECIMENTO..."): as disciplinas que aparecem logo depois desse
+  cabeçalho, antes da próxima prova (ex.: discursiva), ainda são do último grupo.
 
 FORMATO: responda SOMENTE com JSON válido. Nenhum texto antes ou depois.
 """
@@ -354,6 +429,11 @@ O candidato escolheu o cargo: "{cargo}".
 - Os tópicos de cada disciplina vêm do conteúdo programático (normalmente em anexo):
   disciplinas comuns pelo bloco do nível de escolaridade do cargo; conhecimentos específicos
   pelo bloco com o nome do cargo. Não invente tópicos que não estejam no texto.
+- Se o quadro da prova objetiva só der o número de questões por GRUPO ou BLOCO (ex.: "Grupo I – 25
+  questões", "Conhecimentos Básicos – 50 itens") e listar as disciplinas de cada grupo, preencha
+  "grupos" (nome, total_questoes e disciplinas de cada grupo) e liste em "disciplines" TODAS as
+  disciplinas de TODOS os grupos, com question_count 0 e os tópicos de cada uma.
+  "total_questoes" é a soma dos grupos.
 - "disciplines_por_cargo" pode ficar vazio.
 
 O texto abaixo traz o início do edital e os trechos relevantes do restante (marcados com [...TRECHO...]).
@@ -378,17 +458,52 @@ class EditalReaderAgent:
                 break
             log.warning('edital_reader_sem_disciplinas', job_id=ctx.job_id, tentativa=attempt)
 
+        pelo_quadro = False
+        if not data.get('disciplines') and ctx.cargo_hint:
+            data, pelo_quadro = self._pelo_quadro(ctx, data)
+
         if not data.get('disciplines'):
             raise ValueError('Nenhuma disciplina identificada no edital.')
 
         if ctx.cargo_hint:
             # Leitura já focada no cargo: o ContentExtractor não precisa refazer
             ctx.cargo_focus_read = True
+        if pelo_quadro:
+            log.info('edital_reader_pelo_quadro', job_id=ctx.job_id, disciplines=len(data['disciplines']))
         ctx.analysis    = data
         ctx.disciplines = data.get('disciplines', [])
         log.info('edital_read', job_id=ctx.job_id, disciplines=len(ctx.disciplines),
                  cargos=len(data.get('cargos_disponiveis', [])), banca=ctx.banca_name)
         return ctx
+
+    @staticmethod
+    def _pelo_quadro(ctx: AgentContext, data: dict) -> tuple[dict, bool]:
+        """
+        Última tentativa quando a leitura completa não trouxe disciplinas: lê só o quadro de
+        provas do cargo (resposta curta, sem tópicos). Edital com muitas disciplinas, como a
+        DPE/RN (12 disciplinas de Direito, 4 grupos), às vezes estoura o limite de saída do
+        modelo na leitura completa e o JSON vem cortado. O quadro dá as disciplinas, os
+        números e os grupos; sem tópicos, as questões seguem o nome da disciplina.
+        """
+        quadro = EditalCheckAgent._ler_quadro(ctx, ctx.cargo_hint)
+        if not quadro:
+            return data, False
+        discs = [
+            {'name': d['name'].strip(), 'question_count': int(d.get('question_count') or 0),
+             'topics': [], 'peso': float(d.get('peso') or 0) or 1.0}
+            for d in quadro.get('disciplinas') or [] if (d.get('name') or '').strip()
+        ]
+        grupos = quadro.get('grupos') or []
+        if grupos:
+            discs = repartir_por_grupo(discs, grupos)
+        if not discs:
+            return data, False
+        novo = dict(data or {})
+        novo['disciplines'] = discs
+        novo['grupos'] = grupos or novo.get('grupos') or []
+        if not novo.get('total_questoes'):
+            novo['total_questoes'] = int(quadro.get('total_questoes') or 0) or _total_grupos(grupos)
+        return novo, True
 
     @staticmethod
     def build_prompt(edital_text: str, cargo_hint: str = '') -> str:
@@ -401,9 +516,17 @@ class EditalReaderAgent:
     @staticmethod
     def _read(prompt: str, job_id: str) -> dict:
         agent = _make_agent(_READER_INSTRUCTIONS, EditalAnalysis, max_tokens=8192)
+        estruturado: dict = {}
         try:
             result: EditalAnalysis = _run_agent(agent, prompt, EditalAnalysis)
-            return result.model_dump()
+            estruturado = result.model_dump()
+            if estruturado.get('disciplines'):
+                return estruturado
+            # Com o schema forçado o modelo às vezes devolve "disciplines": [] quando o
+            # edital não traz o quadro de questões (ex.: UFF 212/2016). Sem disciplinas o
+            # job inteiro falhava; a leitura livre costuma listá-las (com 0 questões,
+            # que o montador completa).
+            log.warning('edital_reader_schema_sem_disciplinas', job_id=job_id)
         except Exception as exc:
             log.warning('edital_reader_fallback', error=str(exc), job_id=job_id)
         # Fallback: sem schema forçado, parseia JSON manualmente
@@ -413,10 +536,21 @@ class EditalReaderAgent:
             raw = _run_agent(agent_plain, prompt)
         except Exception as exc:
             log.warning('edital_reader_plain_falhou', error=str(exc), job_id=job_id)
-            return {}
+            return estruturado
         from agents.tools.llm import parse_json
-        data = parse_json(raw)
-        return data if isinstance(data, dict) else {}
+        try:
+            data = parse_json(raw)
+        except ValueError as exc:  # JSON cortado ou inválido: fica com a leitura estruturada
+            log.warning('edital_reader_plain_json_invalido', error=str(exc)[:200], job_id=job_id)
+            return estruturado
+        if not isinstance(data, dict) or not data.get('disciplines'):
+            return estruturado
+        # Mantém os campos que a leitura estruturada já trouxe e usa as disciplinas da livre.
+        junto = {**estruturado, **{k: v for k, v in data.items() if v not in (None, '', [], {})}}
+        try:
+            return EditalAnalysis.model_validate(junto).model_dump()  # mesmos campos/defaults do schema
+        except Exception:
+            return junto
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -732,6 +866,8 @@ _QUADRO_MARKERS = [
     'QUADRO DE PROVAS', 'QUADRO DAS PROVAS', 'DAS PROVAS', 'PROVA OBJETIVA', 'PROVAS OBJETIVAS',
     'NÚMERO DE QUESTÕES', 'NUMERO DE QUESTOES', 'Nº DE QUESTÕES', 'N° DE QUESTÕES', 'NO DE QUESTÕES',
     'QUANTIDADE DE QUESTÕES', 'TOTAL DE QUESTÕES', 'QUANTIDADE DE ITENS', 'NÚMERO DE ITENS',
+    # Cebraspe: o PDF quebra o cabeçalho "NÚMERO DE QUESTÕES" em linhas ("NÚMERO DE / PROVA/TIPO ...")
+    'PROVA/TIPO', 'ÁREA DE CONHECIMENTO',
 ]
 _QUADRO_WINDOW_CHARS = 5_000
 _CHECK_ATTEMPTS      = 2
@@ -748,6 +884,12 @@ REGRAS:
 - Se o número de uma disciplina não estiver no edital, use 0. Se o total não estiver, use 0.
 - Retificações têm precedência sobre o edital original.
 - Em "trecho", copie a linha/tabela do edital de onde tirou os números (no máximo 400 caracteres).
+- Se o quadro só der o número de questões por GRUPO/BLOCO (ex.: "Grupo I – 25 questões"), preencha
+  "grupos" com nome, total e as disciplinas de cada grupo, e liste essas disciplinas em "disciplinas"
+  com question_count 0. Não reparta o total do grupo.
+  A tabela do quadro pode continuar na página seguinte, depois do cabeçalho repetido
+  ("PROVA/TIPO GRUPO ÁREA DE CONHECIMENTO..."): as disciplinas que aparecem logo depois desse
+  cabeçalho, antes da próxima prova (ex.: discursiva), ainda são do último grupo.
 """
 
 _CHECK_PROMPT = """\
@@ -807,6 +949,72 @@ def problemas_estrutura(disciplines: list[dict], total: int) -> list[str]:
         problemas.append('o total de questões da prova objetiva não foi encontrado')
     elif soma != int(total):
         problemas.append(f'a soma das disciplinas ({soma}) não bate com o total da prova ({int(total)})')
+    return problemas
+
+
+AVISO_DIVISAO_ESTIMADA = (
+    'Divisão por disciplina estimada: o edital informa só o total por grupo.'
+)
+
+
+def _total_grupos(grupos: list[dict]) -> int:
+    return sum(int(g.get('total_questoes') or 0) for g in grupos or [])
+
+
+def repartir_por_grupo(disciplines: list[dict], grupos: list[dict]) -> list[dict]:
+    """
+    Edital que só dá o total por grupo (ex.: DPE/RN, Cebraspe: "Grupo I – 25 questões:
+    Constitucional, Administrativo, Princípios Institucionais"). Decisão do Danilo (09/12/2026):
+    o total do grupo fica exatamente o do edital e é repartido igualmente entre as disciplinas
+    do grupo que vieram sem número; o resto vai para as primeiras (25 entre 3 → 9, 8, 8).
+
+    Disciplinas que já têm número ficam como estão (o que sobra do grupo é repartido entre as
+    outras). Disciplinas listadas no grupo e ausentes em `disciplines` entram sem tópicos.
+    As repartidas ganham "estimada": True; todas as do grupo ganham "grupo": <nome>.
+    """
+    discs = [dict(d) for d in disciplines]
+    for g in grupos or []:
+        nome_g = (g.get('nome') or '').strip()
+        total_g = int(g.get('total_questoes') or 0)
+        nomes = [n.strip() for n in (g.get('disciplinas') or []) if (n or '').strip()]
+        if total_g <= 0 or not nomes:
+            continue
+        membros: list[int] = []
+        for nome in nomes:
+            idx = next((i for i, d in enumerate(discs)
+                        if i not in membros and _norm_nome(d.get('name', '')) == _norm_nome(nome)), None)
+            if idx is None:
+                idx = next((i for i, d in enumerate(discs)
+                            if i not in membros and not d.get('grupo')
+                            and _mesma_disciplina(d.get('name', ''), nome)), None)
+            if idx is None:
+                discs.append({'name': nome, 'question_count': 0, 'topics': [], 'peso': 1.0})
+                idx = len(discs) - 1
+            membros.append(idx)
+        for i in membros:
+            discs[i]['grupo'] = nome_g
+        sem_numero = [i for i in membros if int(discs[i].get('question_count') or 0) <= 0]
+        resto = total_g - sum(int(discs[i].get('question_count') or 0) for i in membros)
+        if not sem_numero or resto < len(sem_numero):
+            continue  # nada a repartir, ou o grupo não comporta: a checagem aponta
+        base, sobra = divmod(resto, len(sem_numero))
+        for pos, i in enumerate(sem_numero):
+            discs[i]['question_count'] = base + (1 if pos < sobra else 0)
+            discs[i]['estimada'] = True
+    return discs
+
+
+def problemas_grupos(disciplines: list[dict], grupos: list[dict]) -> list[str]:
+    """A soma das disciplinas de cada grupo tem que ser igual ao total do grupo."""
+    problemas = []
+    for g in grupos or []:
+        nome_g = (g.get('nome') or '').strip()
+        total_g = int(g.get('total_questoes') or 0)
+        if total_g <= 0 or not g.get('disciplinas'):
+            continue
+        soma = sum(int(d.get('question_count') or 0) for d in disciplines if d.get('grupo') == nome_g)
+        if soma != total_g:
+            problemas.append(f'o {nome_g} soma {soma} questões, mas o edital dá {total_g}')
     return problemas
 
 
@@ -895,9 +1103,15 @@ class EditalCheckAgent:
     def run(self, ctx: AgentContext) -> AgentContext:
         cargo = ctx.cargo_final or ctx.cargo_hint or ctx.analysis.get('cargo', '')
         total = int(ctx.analysis.get('total_questoes') or 0)
-        problemas = problemas_estrutura(ctx.disciplines, total)
+        grupos = ctx.analysis.get('grupos') or []
+        if grupos:
+            ctx.disciplines = repartir_por_grupo(ctx.disciplines, grupos)
+            ctx.analysis['disciplines'] = ctx.disciplines
+            if total <= 0:
+                total = _total_grupos(grupos)
+        problemas = problemas_estrutura(ctx.disciplines, total) + problemas_grupos(ctx.disciplines, grupos)
         if not problemas:
-            self._aprovar(ctx, total, 'leitura do edital', '')
+            self._aprovar(ctx, total, 'leitura do edital', '', grupos)
             return ctx
 
         log.warning('edital_check_divergente', job_id=ctx.job_id, cargo=cargo, problemas=problemas)
@@ -908,13 +1122,19 @@ class EditalCheckAgent:
                 continue
             discs  = self.aplicar_quadro(ctx.disciplines, quadro)
             total_q = int(quadro.get('total_questoes') or 0)
+            grupos_q = quadro.get('grupos') or grupos
+            if grupos_q:
+                discs = repartir_por_grupo(discs, grupos_q)
+                if total_q <= 0:
+                    total_q = _total_grupos(grupos_q)
             total_visto = max(total_visto, total_q)
-            problemas = problemas_estrutura(discs, total_q)
+            problemas = problemas_estrutura(discs, total_q) + problemas_grupos(discs, grupos_q)
             if not problemas:
                 ctx.disciplines = discs
                 ctx.analysis['disciplines']    = discs
                 ctx.analysis['total_questoes'] = total_q
-                self._aprovar(ctx, total_q, 'quadro de provas', quadro.get('trecho') or '')
+                ctx.analysis['grupos']         = grupos_q
+                self._aprovar(ctx, total_q, 'quadro de provas', quadro.get('trecho') or '', grupos_q)
                 return ctx
             log.warning('edital_check_quadro_divergente', job_id=ctx.job_id, tentativa=tentativa,
                         problemas=problemas)
@@ -961,7 +1181,9 @@ class EditalCheckAgent:
         return resultado
 
     @staticmethod
-    def _aprovar(ctx: AgentContext, total: int, fonte: str, trecho: str) -> None:
+    def _aprovar(ctx: AgentContext, total: int, fonte: str, trecho: str,
+                 grupos: list[dict] | None = None) -> None:
+        estimadas = [(d.get('name') or '').strip() for d in ctx.disciplines if d.get('estimada')]
         ctx.total_edital = total
         ctx.verificacao_edital = {
             'conferido':    True,
@@ -970,6 +1192,11 @@ class EditalCheckAgent:
                              for d in ctx.disciplines},
             'fonte':        fonte,
             'trecho':       (trecho or '')[:400],
+            'grupos':       [{'nome': g.get('nome'), 'total_questoes': int(g.get('total_questoes') or 0),
+                              'disciplinas': list(g.get('disciplinas') or [])} for g in grupos or []],
+            'estimada':     bool(estimadas),
+            'disciplinas_estimadas': estimadas,
+            'aviso':        AVISO_DIVISAO_ESTIMADA if estimadas else '',
         }
         log.info('edital_check_ok', job_id=ctx.job_id, total=total, fonte=fonte)
 
@@ -2211,15 +2438,16 @@ class AssemblerAgent:
                 creator            = user,
                 created_by         = user,
                 updated_by         = user,
-                title              = title[:255],
+                title              = _cabe(title, Quiz, 'title'),
                 description        = (
                     f'Simulado gerado automaticamente pelo Nexus AI. '
                     f'Cargo: {ctx.cargo_final}. '
                     f'Banca: {nome_banca_curto(ctx.banca_name, ctx.banca_sigla) or "Não identificada"}.'
+                    + (f' {AVISO_DIVISAO_ESTIMADA}' if ctx.verificacao_edital.get('estimada') else '')
                 ),
-                cargo              = ctx.cargo_final,
-                orgao              = ctx.analysis.get('orgao', ''),
-                edital             = (ctx.edital_metadata or {}).get('edital_number', ''),
+                cargo              = _cabe(ctx.cargo_final, Quiz, 'cargo'),
+                orgao              = _cabe(ctx.analysis.get('orgao', ''), Quiz, 'orgao'),
+                edital             = _cabe((ctx.edital_metadata or {}).get('edital_number', ''), Quiz, 'edital'),
                 nature             = nature_obj,
                 banca              = banca_obj,
                 status             = 'published',
@@ -2248,7 +2476,7 @@ class AssemblerAgent:
                 city_name, state_code = _parse_localidade(ctx.localidade_hint)
                 QuizLocality.objects.create(
                     quiz                = quiz,
-                    city_name           = city_name,
+                    city_name           = _cabe(city_name, QuizLocality, 'city_name'),
                     state_code          = state_code,
                     state_name          = _state_name_from_code(state_code),
                     immediate_vacancies = ctx.localidade_vagas or 0,
@@ -2282,6 +2510,7 @@ class AssemblerAgent:
                 'total_questoes':        len(all_questions),
                 'total_declarado':       ctx.total_edital or total_needed,
                 'verificacao_edital':    dict(ctx.verificacao_edital),
+                'aviso_divisao':         ctx.verificacao_edital.get('aviso') or '',
                 'total_banco':           total_bank,
                 'total_geradas':         total_gen,
                 'aderencia_pct':         adherence,

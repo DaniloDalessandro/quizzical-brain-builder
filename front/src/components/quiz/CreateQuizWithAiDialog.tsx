@@ -8,8 +8,8 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   ArrowLeft, ArrowRight, BarChart3, BookOpen, Brain,
   Building2, Calendar, CheckCircle2, Clock,
-  ExternalLink, FileText, Globe, Link2, Lock, Loader2,
-  Mail, MapPin, Play, Search, Send, Sparkles, Timer, Upload, UserPlus, Users, Wallet, X,
+  ExternalLink, FileText, RotateCcw, Globe, Link2, Lock, Loader2,
+  AlertCircle, Mail, MapPin, Play, Search, Send, Sparkles, Timer, Upload, UserPlus, Users, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,6 +44,7 @@ interface Report {
   total_banco:            number;
   total_geradas:          number;
   aderencia_pct:          number;
+  aviso_divisao?:         string;
   simulado_id:            string;
   simulado_title:         string;
   disciplines:            { name: string; needed: number; found_in_bank: number; generated: number; total: number }[];
@@ -284,6 +285,9 @@ export function CreateQuizWithAiDialog({
   const [selectedTimeLimit, setSelectedTimeLimit]   = useState<number | null | 'none' | 'edital'>('edital');
   const [jobId, setJobId]           = useState<string | null>(null);
   const [jobStatus, setJobStatus]   = useState<JobStatus | null>(null);
+  // Erro da geração: a tela fica no último passo (tempo limite) com a mensagem e
+  // "Tentar de novo", em vez de voltar ao envio do edital e perder as respostas.
+  const [genError, setGenError]     = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   /* ── Invite state ────────────────────────────────────────────────────────── */
@@ -360,6 +364,7 @@ export function CreateQuizWithAiDialog({
     prefetchedLocalidadesRef.current = null;
     prefetchCargoRef.current = null;
     setStep('form');
+    setGenError(null);
     setFiles([]);
     setAnalyzing(false);
     setCargos([]);
@@ -463,9 +468,9 @@ export function CreateQuizWithAiDialog({
           setStep('done');
           es.close();
         } else if (data.status === 'error') {
-          setStep('form');
+          setGenError(data.error ?? 'Erro ao gerar o simulado.');
+          setStep('timelimit');
           setSubmitting(false);
-          toast.error(data.error ?? 'Erro ao gerar simulado. Tente novamente.');
           es.close();
         }
       } catch {/* ignore parse errors */}
@@ -494,9 +499,9 @@ export function CreateQuizWithAiDialog({
         if (data.status === 'done') {
           setStep('done');
         } else if (data.status === 'error') {
-          setStep('form');
+          setGenError(data.error ?? 'Erro ao gerar o simulado.');
+          setStep('timelimit');
           setSubmitting(false);
-          toast.error(data.error ?? 'Erro ao gerar simulado.');
         } else {
           pollRef.current = setTimeout(poll, 2500);
         }
@@ -679,6 +684,7 @@ export function CreateQuizWithAiDialog({
       }
     }
 
+    setGenError(null);
     setSubmitting(true);
     try {
       const form = new FormData();
@@ -711,7 +717,7 @@ export function CreateQuizWithAiDialog({
       setJobId(job_id);
       setStep('loading');
     } catch (err: any) {
-      toast.error(err.message ?? 'Erro ao gerar o simulado.');
+      setGenError(err.message ?? 'Erro ao gerar o simulado.');
       setSubmitting(false);
     }
   };
@@ -1441,6 +1447,17 @@ export function CreateQuizWithAiDialog({
                 </div>
               </ScrollArea>
 
+              {genError && (
+                <div role="alert" className="mx-6 mb-3 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shrink-0">
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium">Não foi possível gerar o simulado.</p>
+                    <p className="text-red-700 mt-0.5">{genError}</p>
+                    <p className="text-xs text-red-600 mt-1">Suas respostas foram mantidas. Tente de novo ou volte e ajuste as escolhas.</p>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-between gap-2 px-6 py-4 border-t bg-gray-50/60 shrink-0">
                 <Button type="button" variant="ghost" size="sm" className="gap-1.5"
                   onClick={() => setStep('attempts')}>
@@ -1457,7 +1474,9 @@ export function CreateQuizWithAiDialog({
                   >
                     {submitting
                       ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Enviando...</>
-                      : <><Sparkles className="h-3.5 w-3.5" />Gerar Simulado</>}
+                      : genError
+                        ? <><RotateCcw className="h-3.5 w-3.5" />Tentar de novo</>
+                        : <><Sparkles className="h-3.5 w-3.5" />Gerar Simulado</>}
                   </Button>
                 </div>
               </div>
@@ -1565,6 +1584,14 @@ export function CreateQuizWithAiDialog({
                       </div>
                     ))}
                   </div>
+
+                  {/* Edital que só dá o total por grupo: a divisão por disciplina foi estimada */}
+                  {report.aviso_divisao && (
+                    <div role="note" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                      <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <p>{report.aviso_divisao}</p>
+                    </div>
+                  )}
 
                   {/* Dados do concurso */}
                   <div>

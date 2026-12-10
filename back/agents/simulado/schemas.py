@@ -30,6 +30,25 @@ class DisciplineInfo(BaseModel):
     )
 
 
+class GrupoProva(BaseModel):
+    """Grupo/bloco da prova objetiva quando o edital dá o número de questões só por grupo."""
+
+    nome: str = Field(description="Nome do grupo ou bloco como no edital (ex.: 'Grupo I', 'Conhecimentos Básicos')")
+    total_questoes: int = Field(default=0, description="Total de questões do grupo no quadro de provas (0 se não informado)")
+    disciplinas: list[str] = Field(
+        default_factory=list,
+        description="Nomes das disciplinas que o edital lista dentro desse grupo, na ordem do edital",
+    )
+
+
+_GRUPOS_DESC = (
+    "Preencha SÓ quando o quadro da prova objetiva informar o número de questões por GRUPO/BLOCO "
+    "e não por disciplina (ex.: 'Grupo I: 25 questões - Direito Constitucional, Direito Administrativo'; "
+    "'Conhecimentos Básicos: 50 itens'). Um item por grupo, com o total e as disciplinas do grupo. "
+    "Lista vazia quando o quadro já dá o número de cada disciplina."
+)
+
+
 class EditalAnalysis(BaseModel):
     """Estrutura completa extraída do edital pelo EditalReaderAgent."""
 
@@ -110,6 +129,7 @@ class EditalAnalysis(BaseModel):
             "NÃO inclua regras de conduta (faltar, documento, celular, horário). Lista vazia se não houver."
         ),
     )
+    grupos: list[GrupoProva] = Field(default_factory=list, description=_GRUPOS_DESC)
     disciplines_por_cargo: dict[str, list[DisciplineInfo]] = Field(
         default_factory=dict,
         description=(
@@ -155,6 +175,7 @@ class QuadroProvas(BaseModel):
         default_factory=list,
         description="Disciplinas da prova objetiva do cargo, com o número de questões de cada uma",
     )
+    grupos: list[GrupoProva] = Field(default_factory=list, description=_GRUPOS_DESC)
     trecho: str = Field(default="", description="Trecho do edital (cópia literal curta) onde o quadro aparece")
 
 
