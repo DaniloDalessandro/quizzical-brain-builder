@@ -50,6 +50,9 @@ interface Message {
 
 type Phase = 'initial' | 'analyzing' | 'chat';
 
+// Mesmo limite do backend (agents.views._MAX_PDF_BYTES)
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+
 /* ─── Helpers ──────────────────────────────────────────────────────────────── */
 
 function uid() { return Math.random().toString(36).slice(2); }
@@ -90,6 +93,7 @@ function UploadZone({ files, onChange }: { files: File[]; onChange: (f: File[]) 
     const toAdd: File[] = [];
     for (const f of incoming) {
       if (!f.name.toLowerCase().endsWith('.pdf')) { toast.error(`"${f.name}" não é um PDF.`); continue; }
+      if (f.size > MAX_PDF_BYTES) { toast.error(`"${f.name}" passa de 20 MB.`); continue; }
       if (existing.has(f.name)) continue;
       toAdd.push(f);
       existing.add(f.name);
@@ -676,7 +680,7 @@ export default function EditaisPage() {
                     {/* Bottom info strip */}
                     <div className="border-t border-slate-100 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-800/30 px-8 py-3.5">
                       <p className="text-xs text-muted-foreground/70 text-center">
-                        Aceitamos apenas arquivos PDF • Edital principal + retificações • Máximo de 50 MB por arquivo
+                        Aceitamos apenas arquivos PDF • Edital principal + retificações • Máximo de 20 MB por arquivo
                       </p>
                     </div>
                   </motion.div>

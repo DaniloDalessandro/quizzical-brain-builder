@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from datetime import timedelta
 from decouple import config, Csv
@@ -212,6 +213,9 @@ if SENTRY_DSN:
 
 # ─── IA ──────────────────────────────────────────────────────────────────────
 DEEPSEEK_API_KEY = config('DEEPSEEK_API_KEY', default='')
+
+# Agno: não enviar telemetria dos agentes para servidores externos
+os.environ.setdefault('AGNO_TELEMETRY', config('AGNO_TELEMETRY', default='false'))
 
 # Embeddings - usa DeepSeek por padrão (mesma chave DEEPSEEK_API_KEY)
 # Para outro provedor, defina EMBEDDING_API_URL e EMBEDDING_MODEL no .env

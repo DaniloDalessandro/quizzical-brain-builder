@@ -1255,7 +1255,7 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
             </DialogTitle>
             <DialogDescription>
               {unansweredCount > 0
-                ? `Você possui ${unansweredCount} questão${unansweredCount !== 1 ? 'ões' : ''} não respondida${unansweredCount !== 1 ? 's' : ''}. Deseja finalizar mesmo assim?`
+                ? `Você possui ${unansweredCount} ${unansweredCount !== 1 ? 'questões' : 'questão'} não respondida${unansweredCount !== 1 ? 's' : ''}. Deseja finalizar mesmo assim?`
                 : 'Todas as questões foram respondidas. Confirma o envio?'}
             </DialogDescription>
           </DialogHeader>

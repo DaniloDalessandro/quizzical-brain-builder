@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, ChevronDown, ChevronRight, Download,
+  ArrowLeft, Check, ChevronDown, ChevronRight, Download,
   GraduationCap, Loader2, Share2, Sparkles,
 } from 'lucide-react';
 import { downloadStudyPlanPDF } from '@/components/study-plan/StudyPlanPDF';
@@ -72,8 +72,13 @@ function fmtDate(s: string) {
 
 /* ─── Discipline Card ────────────────────────────────────────────────────── */
 
-function DisciplineCard({ disc }: { disc: Discipline }) {
+function DisciplineCard({ disc, onToggle, pendingId }: {
+  disc: Discipline;
+  onToggle: (topic: Topic) => void;
+  pendingId: string | null;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const done = disc.topics.filter(t => t.is_done).length;
 
   return (
     <Card className="border border-border/60">
@@ -93,7 +98,9 @@ function DisciplineCard({ disc }: { disc: Discipline }) {
             <Badge className={cn('text-[10px] h-4 px-1.5 font-medium', PRIORITY_COLOR[disc.priority])}>
               {PRIORITY_LABEL[disc.priority]}
             </Badge>
-            <span className="text-xs text-muted-foreground ml-auto">{disc.total_hours}h · {disc.topics.length} tópicos</span>
+            <span className="text-xs text-muted-foreground ml-auto">
+              {disc.total_hours}h · {done}/{disc.topics.length} tópicos
+            </span>
           </div>
         </div>
       </CardHeader>
@@ -102,14 +109,28 @@ function DisciplineCard({ disc }: { disc: Discipline }) {
         <CardContent className="pt-0 pb-4 border-t">
           <ul className="space-y-1.5 pt-3">
             {disc.topics.map(topic => (
-              <li key={topic.id} className="flex items-start gap-2 px-2">
-                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0" />
-                <span className="text-sm text-muted-foreground leading-snug">
+              <li key={topic.id}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={topic.is_done}
+                  disabled={pendingId === topic.id}
+                  onClick={() => onToggle(topic)}
+                  className="w-full flex items-start gap-2 px-2 py-0.5 rounded-md text-left hover:bg-muted/60 transition-colors disabled:opacity-60"
+                >
+                <span className={cn(
+                  'mt-0.5 h-4 w-4 rounded border shrink-0 flex items-center justify-center',
+                  topic.is_done ? 'bg-violet-500 border-violet-500 text-white' : 'border-muted-foreground/40',
+                )}>
+                  {topic.is_done && <Check className="h-3 w-3" />}
+                </span>
+                <span className={cn('text-sm leading-snug', topic.is_done ? 'line-through text-muted-foreground/70' : 'text-muted-foreground')}>
                   {topic.name}
                   {!topic.from_edital && (
                     <span className="ml-1.5 text-[10px] text-violet-500 font-medium">IA</span>
                   )}
                 </span>
+                </button>
               </li>
             ))}
           </ul>
@@ -139,6 +160,42 @@ export default function StudyPlanDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [pendingTopic, setPendingTopic] = useState<string | null>(null);
+
+  // Marca/desmarca um tópico como estudado (atualiza a tela na hora e desfaz se falhar)
+  const toggleTopic = async (topic: Topic) => {
+    if (!plan) return;
+    const setDone = (value: boolean) => setPlan(prev => {
+      if (!prev) return prev;
+      const disciplines = prev.disciplines.map(d => ({
+        ...d,
+        topics: d.topics.map(t => t.id === topic.id ? { ...t, is_done: value } : t),
+      }));
+      const all = disciplines.flatMap(d => d.topics);
+      const doneCount = all.filter(t => t.is_done).length;
+      return {
+        ...prev,
+        disciplines,
+        done_count: doneCount,
+        progress_pct: all.length ? Math.round((doneCount * 100) / all.length) : 0,
+      };
+    });
+    setPendingTopic(topic.id);
+    setDone(!topic.is_done);
+    try {
+      const res = await fetch(`${API}/study-plans/${plan.id}/topics/${topic.id}/toggle/`, {
+        method: 'PATCH', credentials: 'include',
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setDone(!!data.is_done);
+    } catch {
+      setDone(topic.is_done);
+      toast.error('Não foi possível atualizar o tópico.');
+    } finally {
+      setPendingTopic(null);
+    }
+  };
 
   useEffect(() => { document.title = plan ? `NexusIA | ${plan.cargo}` : 'NexusIA | Plano de Estudos'; }, [plan]);
 
@@ -241,7 +298,7 @@ export default function StudyPlanDetailPage() {
                 <div className="flex flex-wrap gap-3 mt-2 text-xs text-muted-foreground">
                   <span>{plan.discipline_count} disciplinas</span>
                   <span>·</span>
-                  <span>{plan.topic_count} tópicos</span>
+                  <span>{plan.done_count}/{plan.topic_count} tópicos estudados ({plan.progress_pct}%)</span>
                   <span>·</span>
                   <span>{plan.total_hours}h totais</span>
                   <span>·</span>
@@ -258,7 +315,7 @@ export default function StudyPlanDetailPage() {
             Disciplinas
           </h2>
           {plan.disciplines.map(disc => (
-            <DisciplineCard key={disc.id} disc={disc} />
+            <DisciplineCard key={disc.id} disc={disc} onToggle={toggleTopic} pendingId={pendingTopic} />
           ))}
         </div>
 

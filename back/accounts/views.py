@@ -1034,6 +1034,10 @@ class GoogleAuthCallbackView(APIView):
                     created_by=user,
                     updated_by=user,
                 )
+                UserRole.objects.get_or_create(
+                    user=user, role=UserRole.ROLE_PARTICIPANT,
+                    defaults={"created_by": user, "updated_by": user},
+                )
                 created = True
 
         if not user.is_active:
@@ -1137,6 +1141,10 @@ class GoogleCredentialLoginView(APIView):
                     avatar_url=DEFAULT_AVATAR["url"],
                     created_by=user,
                     updated_by=user,
+                )
+                UserRole.objects.get_or_create(
+                    user=user, role=UserRole.ROLE_PARTICIPANT,
+                    defaults={"created_by": user, "updated_by": user},
                 )
                 created = True
 

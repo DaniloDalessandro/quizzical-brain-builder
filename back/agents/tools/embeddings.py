@@ -57,6 +57,10 @@ class EmbeddingService:
 
     @property
     def available(self) -> bool:
+        # A DeepSeek não oferece API de embeddings: com a URL padrão toda chamada falhava
+        # (embed_failed em cada questão). Só liga com um provedor de embeddings de verdade.
+        if 'api.deepseek.com' in (self._api_url or ''):
+            return False
         return bool(self._api_key)
 
     @property

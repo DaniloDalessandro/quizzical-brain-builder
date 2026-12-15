@@ -201,7 +201,8 @@ class MeSerializer(serializers.ModelSerializer):
                     defaults=dict(
                         first_name=obj.first_name or obj.email.split('@')[0],
                         last_name=obj.last_name or '',
-                        cpf='',
+                        # CPF é único: vazio ('') conflita entre perfis; nulo não
+                        cpf=None,
                         phone='',
                     ),
                 )

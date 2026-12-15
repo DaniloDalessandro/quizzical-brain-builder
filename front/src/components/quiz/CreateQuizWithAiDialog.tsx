@@ -450,39 +450,14 @@ export function CreateQuizWithAiDialog({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  /* ── SSE streaming ──────────────────────────────────────────────────────── */
+  /* ── Acompanhamento do job ──────────────────────────────────────────────── */
+  // Usa consulta periódica ao status em vez de SSE: a conexão SSE ficava aberta o job
+  // inteiro, ocupando um worker síncrono do gunicorn (são 2 em produção) por vários
+  // minutos, e em servidor ASGI o Django só entregava os eventos no final.
   const startStream = useCallback((id: string) => {
     esRef.current?.close();
-
-    const es = new EventSource(
-      `${API}/simulados/ai/simulado/${id}/stream/`,
-      { withCredentials: true },
-    );
-
-    es.onmessage = (evt) => {
-      try {
-        const data: JobStatus = JSON.parse(evt.data);
-        setJobStatus(data);
-
-        if (data.status === 'done') {
-          setStep('done');
-          es.close();
-        } else if (data.status === 'error') {
-          setGenError(data.error ?? 'Erro ao gerar o simulado.');
-          setStep('timelimit');
-          setSubmitting(false);
-          es.close();
-        }
-      } catch {/* ignore parse errors */}
-    };
-
-    es.onerror = () => {
-      // SSE falhou - fallback para polling
-      es.close();
-      startPollingFallback(id);
-    };
-
-    esRef.current = es;
+    startPollingFallback(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* ── Polling fallback (se SSE não suportado) ────────────────────────────── */
@@ -716,6 +691,8 @@ export function CreateQuizWithAiDialog({
       const { job_id } = await res.json();
       setJobId(job_id);
       setStep('loading');
+      // A partir daqui a mensagem e o progresso vêm do job
+      setSubmitting(false);
     } catch (err: any) {
       setGenError(err.message ?? 'Erro ao gerar o simulado.');
       setSubmitting(false);
