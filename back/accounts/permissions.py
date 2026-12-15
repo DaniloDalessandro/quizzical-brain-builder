@@ -1,5 +1,5 @@
 from rest_framework.permissions import BasePermission
-from .models import RolePermission, UserRole
+from .models import RolePermission
 
 
 def perm_required(codename: str):
@@ -20,11 +20,7 @@ def user_has_perm(user, codename: str) -> bool:
         return False
     if user.is_superuser:
         return True
-    roles = list(user.roles.values_list("role", flat=True))
-    if not roles:
-        # Sem papel cadastrado = participante (mesma regra do /api/accounts/me/).
-        # Contas criadas pelo login com Google ficavam sem papel e eram barradas.
-        roles = [UserRole.ROLE_PARTICIPANT]
+    roles = user.roles.values_list("role", flat=True)
     return RolePermission.objects.filter(
         role__in=roles,
         permission__codename=codename,
