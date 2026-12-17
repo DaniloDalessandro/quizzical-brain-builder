@@ -1028,6 +1028,15 @@ def _salvage_partial_json(raw: str) -> dict:
 
 # ─── Normalização de questões ────────────────────────────────────────────────
 
+def _ano_valido(valor) -> 'int | None':
+    """Ano da prova como inteiro (1950 até o ano que vem); senão None."""
+    m = re.search(r'\b(19[5-9]\d|20\d\d)\b', str(valor or ''))
+    if not m:
+        return None
+    ano = int(m.group(1))
+    return ano if ano <= timezone.now().year + 1 else None
+
+
 def _normalize_questions(
     questions: list[dict],
     exam_info: dict,
@@ -1103,6 +1112,8 @@ def _normalize_questions(
             'correct_answer': q.get('correct_answer') or '',
             'discipline':     q.get('discipline') or 'Não identificado',
             'banca':          q.get('banca') or (exam_info or {}).get('banca') or 'Não identificado',
+            'concurso':       q.get('concurso') or (exam_info or {}).get('orgao') or '',
+            'ano':            _ano_valido(q.get('ano') or (exam_info or {}).get('year')),
             'nature':         q.get('nature') or 'Não identificado',
             'format':         q.get('type') or 'multiple_choice',
             'tags':           q.get('tags') or [],
@@ -1556,6 +1567,8 @@ class AiQuestionConfirmView(APIView):
             nature=nature,
             discipline=discipline,
             banca=banca,
+            concurso=(q.get('concurso') or '').strip()[:200],
+            ano=_ano_valido(q.get('ano')),
             created_by=user,
             updated_by=user,
         )

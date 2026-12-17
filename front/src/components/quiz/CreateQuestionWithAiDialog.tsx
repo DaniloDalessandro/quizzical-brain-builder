@@ -74,6 +74,10 @@ export interface ExtractedQuestion {
   correct_answer: string;
   discipline: string;
   banca: string;
+  /** Concurso de origem (ex.: "TJ-MA"); vem do órgão da prova */
+  concurso?: string;
+  /** Ano da prova */
+  ano?: number | null;
   nature: string;
   format: string;
   tags: string[];
@@ -438,6 +442,8 @@ function QuestionCard({
   const [eOptions,    setEOptions]    = useState(q.options);
   const [eDiscipline, setEDiscipline] = useState(q.discipline);
   const [eBanca,      setEBanca]      = useState(q.banca);
+  const [eConcurso,   setEConcurso]   = useState(q.concurso ?? '');
+  const [eAno,        setEAno]        = useState(q.ano ? String(q.ano) : '');
   const [eNature,     setENature]     = useState(q.nature);
   const [eTags,       setETags]       = useState(q.tags.join(', '));
   const [eDifficulty, setEDifficulty] = useState<string>(q.difficulty ?? 'null');
@@ -450,6 +456,8 @@ function QuestionCard({
       options:    eOptions,
       discipline: eDiscipline,
       banca:      eBanca,
+      concurso:   eConcurso.trim(),
+      ano:        eAno ? Number(eAno) : null,
       nature:     eNature,
       tags:       eTags.split(',').map(t => t.trim()).filter(Boolean),
       difficulty: eDifficulty === 'null' ? null : (eDifficulty as ExtractedQuestion['difficulty']),
@@ -461,6 +469,7 @@ function QuestionCard({
   const cancelEdit = () => {
     setEText(q.text); setEType(q.type); setEOptions(q.options);
     setEDiscipline(q.discipline); setEBanca(q.banca); setENature(q.nature);
+    setEConcurso(q.concurso ?? ''); setEAno(q.ano ? String(q.ano) : '');
     setETags(q.tags.join(', ')); setEDifficulty(q.difficulty ?? 'null'); setENotes(q.notes);
     setEditing(false);
   };
@@ -543,6 +552,9 @@ function QuestionCard({
             )}
             {q.banca && q.banca !== 'Não identificado' && (
               <Badge variant="outline" className="text-[10px] h-5 font-mono">{q.banca}</Badge>
+            )}
+            {(q.concurso || q.ano) && (
+              <Badge variant="outline" className="text-[10px] h-5">{[q.concurso, q.ano].filter(Boolean).join(' · ')}</Badge>
             )}
             <Badge variant="outline" className={cn(
               'text-[10px] h-5',
@@ -680,6 +692,23 @@ function QuestionCard({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_6rem] gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Concurso</Label>
+                  <Input value={eConcurso} maxLength={200} onChange={e => setEConcurso(e.target.value)} className="h-8 text-xs" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Ano</Label>
+                  <Input
+                    value={eAno}
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={e => setEAno(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <Label className="text-xs">
                   Tags{' '}
@@ -811,10 +840,12 @@ function QuestionCard({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                 {[
                   { label: 'Disciplina',  val: q.discipline },
                   { label: 'Banca',       val: q.banca },
+                  { label: 'Concurso',    val: q.concurso || '-' },
+                  { label: 'Ano',         val: q.ano ? String(q.ano) : '-' },
                   { label: 'Natureza',    val: q.nature },
                   {
                     label: 'Dificuldade',

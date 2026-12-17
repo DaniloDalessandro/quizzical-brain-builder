@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.db.models import Sum
+from django.utils import timezone
 from .models import Quiz, Question, Option, Discipline, QuizNature, QuizQuestion, QuizDiscipline, QuizLocality, Tag, Banca, QuizInvite, Notification, UserQuizShortcut, GlobalNotice, ScoringRule
 from .enunciado import remover_alternativas_do_enunciado
 
@@ -54,6 +55,7 @@ class QuestionSerializer(serializers.ModelSerializer):
             'nature_id', 'nature_name',
             'discipline_id', 'discipline_name', 'discipline_slug',
             'banca_id', 'banca_name', 'banca_sigla',
+            'concurso', 'ano',
             'tags',
             'created_at', 'updated_at', 'created_by_name', 'updated_by_name',
         ]
@@ -87,7 +89,7 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Question
         fields = [
-            'nature', 'discipline', 'banca', 'tags',
+            'nature', 'discipline', 'banca', 'tags', 'concurso', 'ano',
             'text', 'type', 'is_active', 'order_index', 'options', 'remover_imagem',
         ]
 
@@ -108,6 +110,17 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Adicione pelo menos 2 opções.')
         if not any(o.get('is_correct') for o in value):
             raise serializers.ValidationError('Marque ao menos uma opção como correta.')
+        return value
+
+    def validate_concurso(self, value):
+        return (value or '').strip()
+
+    def validate_ano(self, value):
+        if value is None:
+            return value
+        limite = timezone.now().year + 1
+        if value < 1950 or value > limite:
+            raise serializers.ValidationError(f'Informe um ano entre 1950 e {limite}.')
         return value
 
     def validate_text(self, value):

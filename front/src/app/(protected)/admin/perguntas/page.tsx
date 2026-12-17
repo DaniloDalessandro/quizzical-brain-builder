@@ -90,6 +90,8 @@ interface Question {
   banca_id:        string | null;
   banca_name:      string | null;
   banca_sigla:     string | null;
+  concurso:        string;
+  ano:             number | null;
   tags:            TagItem[];
   options:         OptionItem[];
   image:           string | null;
@@ -154,6 +156,8 @@ export default function QuestionsAdminPage() {
   const [fNatureId, setFNatureId] = useState('');
   const [fDiscId,   setFDiscId]   = useState('');
   const [fBancaId,  setFBancaId]  = useState('');
+  const [fConcurso, setFConcurso] = useState('');
+  const [fAno,      setFAno]      = useState('');
   const [fTagIds,   setFTagIds]   = useState<string[]>([]);
   const [fOptions,   setFOptions]   = useState<OptionForm[]>(buildOptions('multiple_choice'));
   const [fErrors,    setFErrors]    = useState<Record<string, string>>({});
@@ -173,7 +177,7 @@ export default function QuestionsAdminPage() {
 
   const { columnVisibility, setColumnVisibility } = useColumnVisibility(
     'admin-questions-v2',
-    ['text', 'type', 'nature_name', 'discipline_name', 'banca_name', 'has_image', 'tags', 'is_active', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
+    ['text', 'type', 'nature_name', 'discipline_name', 'banca_name', 'concurso', 'ano', 'has_image', 'tags', 'is_active', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
     ['created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
     7,
     ['is_active', 'banca_name', 'has_image'],
@@ -183,10 +187,16 @@ export default function QuestionsAdminPage() {
 
   /* Busca por texto só depois que a pessoa para de digitar */
   const [searchText, setSearchText] = useState('');
+  const [concursoBusca, setConcursoBusca] = useState('');
+  const [anoBusca, setAnoBusca] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setSearchText((columnFilters.text ?? '').trim()), 400);
+    const t = setTimeout(() => {
+      setSearchText((columnFilters.text ?? '').trim());
+      setConcursoBusca((columnFilters.concurso ?? '').trim());
+      setAnoBusca((columnFilters.ano ?? '').replace(/\D/g, ''));
+    }, 400);
     return () => clearTimeout(t);
-  }, [columnFilters.text]);
+  }, [columnFilters.text, columnFilters.concurso, columnFilters.ano]);
 
   /* Paginação e filtros no servidor: só a página atual vem da API */
   const queryString = useMemo(() => {
@@ -197,11 +207,13 @@ export default function QuestionsAdminPage() {
     add('nature',     columnFilters.nature_name);
     add('discipline', columnFilters.discipline_name);
     add('banca',      columnFilters.banca_name);
+    add('concurso',   concursoBusca);
+    add('ano',        anoBusca);
     add('tag',        columnFilters.tags);
     add('is_active',  columnFilters.is_active);
     add('has_image',  columnFilters.has_image);
     return p.toString();
-  }, [pageIndex, searchText, columnFilters]);
+  }, [pageIndex, searchText, concursoBusca, anoBusca, columnFilters]);
 
   const fetchData = useCallback(async () => {
     const seq = ++requestSeq.current;
@@ -264,6 +276,7 @@ export default function QuestionsAdminPage() {
   const resetForm = () => {
     setFText(''); setFType('multiple_choice'); setFIsActive(true);
     setFNatureId(''); setFDiscId(''); setFBancaId(''); setFTagIds([]);
+    setFConcurso(''); setFAno('');
     setFOptions(buildOptions('multiple_choice')); setFErrors({});
     setFImageFile(null); setFImagePreview(null); setFRemoverImagem(false);
   };
@@ -280,6 +293,8 @@ export default function QuestionsAdminPage() {
     setFNatureId(q.nature_id ?? '');
     setFDiscId(q.discipline_id ?? '');
     setFBancaId(q.banca_id ?? '');
+    setFConcurso(q.concurso ?? '');
+    setFAno(q.ano ? String(q.ano) : '');
     setFTagIds(q.tags.map(t => t.id));
     setFOptions(
       q.options.length > 0
@@ -353,6 +368,11 @@ export default function QuestionsAdminPage() {
     if (!fNatureId)    errs.nature     = 'Selecione o tipo.';
     if (!fDiscId)      errs.discipline = 'Selecione a disciplina.';
     if (!fBancaId)     errs.banca      = 'Selecione a banca.';
+    if (fAno) {
+      const anoNum = Number(fAno);
+      const limite = new Date().getFullYear() + 1;
+      if (!Number.isInteger(anoNum) || anoNum < 1950 || anoNum > limite) errs.ano = `Informe um ano entre 1950 e ${limite}.`;
+    }
     const filledOpts = fOptions.filter(o => o.text.trim() || opcaoTemFigura(o));
     if (filledOpts.length < 2)             errs.options = 'Preencha pelo menos 2 opções (texto ou imagem).';
     if (!fOptions.some(o => o.is_correct)) errs.options = 'Marque ao menos uma opção como correta.';
@@ -379,6 +399,8 @@ export default function QuestionsAdminPage() {
       if (editing && fRemoverImagem && !fImageFile) body.remover_imagem = true;
       body.discipline = fDiscId;
       body.banca = fBancaId;
+      body.concurso = fConcurso.trim();
+      body.ano = fAno ? Number(fAno) : null;
 
       const url    = editing ? `${API}/simulados/questions/${editing.id}/` : `${API}/simulados/questions/`;
       const method = editing ? 'PATCH' : 'POST';
@@ -389,7 +411,7 @@ export default function QuestionsAdminPage() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.text?.[0] ?? err.nature?.[0] ?? err.banca?.[0] ?? err.discipline?.[0] ?? err.options?.[0] ?? err.detail ?? 'Erro ao salvar');
+        throw new Error(err.text?.[0] ?? err.nature?.[0] ?? err.banca?.[0] ?? err.concurso?.[0] ?? err.ano?.[0] ?? err.discipline?.[0] ?? err.options?.[0] ?? err.detail ?? 'Erro ao salvar');
       }
       const saved: Question = await res.json();
 
@@ -524,6 +546,22 @@ export default function QuestionsAdminPage() {
           <span className="text-sm font-mono text-muted-foreground whitespace-nowrap">{label || '-'}</span>
         );
       },
+    },
+    {
+      accessorKey: 'concurso',
+      header: 'Concurso',
+      meta: { label: 'Concurso', filterable: true, filterType: 'text' },
+      cell: ({ getValue }) => (
+        <span className="text-sm text-muted-foreground whitespace-nowrap">{(getValue() as string) || '-'}</span>
+      ),
+    },
+    {
+      accessorKey: 'ano',
+      header: 'Ano',
+      meta: { label: 'Ano', filterable: true, filterType: 'text' },
+      cell: ({ getValue }) => (
+        <span className="text-sm tabular-nums text-muted-foreground">{(getValue() as number | null) ?? '-'}</span>
+      ),
     },
     {
       id: 'has_image',
@@ -888,6 +926,47 @@ export default function QuestionsAdminPage() {
                     {fErrors.banca && <p className="text-xs text-destructive">{fErrors.banca}</p>}
                   </>
                 )}
+              </div>
+
+              {/* Concurso e ano */}
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="q-concurso">
+                    Concurso {!viewMode && <span className="text-xs text-muted-foreground font-normal">(opcional)</span>}
+                  </Label>
+                  {viewMode ? (
+                    <p className="text-sm text-muted-foreground">{editing?.concurso || '-'}</p>
+                  ) : (
+                    <Input
+                      id="q-concurso"
+                      value={fConcurso}
+                      maxLength={200}
+                      placeholder="Ex.: TJ-MA, Prefeitura de São Luís"
+                      onChange={e => setFConcurso(e.target.value)}
+                    />
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="q-ano">
+                    Ano {!viewMode && <span className="text-xs text-muted-foreground font-normal">(opcional)</span>}
+                  </Label>
+                  {viewMode ? (
+                    <p className="text-sm text-muted-foreground tabular-nums">{editing?.ano ?? '-'}</p>
+                  ) : (
+                    <>
+                      <Input
+                        id="q-ano"
+                        inputMode="numeric"
+                        value={fAno}
+                        maxLength={4}
+                        placeholder="Ex.: 2024"
+                        className={fErrors.ano ? 'border-destructive' : ''}
+                        onChange={e => { setFAno(e.target.value.replace(/\D/g, '').slice(0, 4)); setFErrors(er => ({ ...er, ano: '' })); }}
+                      />
+                      {fErrors.ano && <p className="text-xs text-destructive">{fErrors.ano}</p>}
+                    </>
+                  )}
+                </div>
               </div>
 
               {/* Tags */}

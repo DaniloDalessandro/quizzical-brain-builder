@@ -640,7 +640,13 @@ class QuestionBankView(APIView):
         discipline = request.query_params.get('discipline', '').strip()
         banca      = request.query_params.get('banca', '').strip()
         tag        = request.query_params.get('tag', '').strip()
+        concurso   = request.query_params.get('concurso', '').strip()
+        ano        = request.query_params.get('ano', '').strip()
 
+        if concurso:
+            qs = qs.filter(concurso__icontains=concurso)
+        if ano.isdigit():
+            qs = qs.filter(ano=int(ano))
         if search:
             qs = _filtrar_texto_sem_acento(qs, search)
         if nature:
