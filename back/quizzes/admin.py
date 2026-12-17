@@ -84,9 +84,9 @@ class SimuladoAdmin(admin.ModelAdmin):
 class QuestaoAdmin(admin.ModelAdmin):
     verbose_name = 'Questão'
     verbose_name_plural = 'Questões'
-    list_display = ['text_short', 'type', 'discipline', 'nature', 'banca', 'is_active', 'created_at']
-    list_filter = ['type', 'is_active', 'nature', 'discipline', 'banca']
-    search_fields = ['text']
+    list_display = ['text_short', 'type', 'discipline', 'nature', 'banca', 'concurso', 'ano', 'is_active', 'created_at']
+    list_filter = ['type', 'is_active', 'nature', 'discipline', 'banca', 'ano']
+    search_fields = ['text', 'concurso']
     ordering = ['-created_at']
     readonly_fields = ['created_at', 'updated_at']
     raw_id_fields = ['nature', 'discipline', 'banca', 'created_by', 'updated_by']

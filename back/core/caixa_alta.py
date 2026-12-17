@@ -12,6 +12,7 @@ CAMPOS_CAIXA_ALTA = {
     'quizzes.QuizNature':   ('name',),
     'quizzes.Banca':        ('name', 'sigla'),
     'quizzes.Tag':          ('name',),
+    'quizzes.Question':     ('concurso',),
     'quizzes.Quiz':         ('title', 'cargo', 'orgao'),
     'quizzes.GlobalNotice': ('title',),
     'accounts.Curso':       ('nome',),
