@@ -249,6 +249,9 @@ class Question(models.Model):
         null=True, blank=True,
     )
     tags      = models.ManyToManyField('Tag', related_name='questions', blank=True)
+    # Origem da questão (Danilo, 16/12/2026): concurso (ex.: "TJ-MA") e ano da prova.
+    concurso  = models.CharField(max_length=200, blank=True, default='')
+    ano       = models.PositiveSmallIntegerField(null=True, blank=True, db_index=True)
     order_index = models.PositiveIntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)

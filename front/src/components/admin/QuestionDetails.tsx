@@ -19,6 +19,8 @@ export interface QuestionDetailsData {
   nature_name: string | null;
   discipline_name: string | null;
   banca_name: string | null;
+  concurso?: string;
+  ano?: number | null;
   tags: { id: string; name: string }[];
   options: QuestionDetailsOption[];
 }
@@ -147,6 +149,8 @@ export function QuestionDetails({ question }: { question: QuestionDetailsData })
         <Campo rotulo="Tipo">{question.nature_name || '—'}</Campo>
         <Campo rotulo="Disciplina">{question.discipline_name || '—'}</Campo>
         <Campo rotulo="Banca">{question.banca_name || '—'}</Campo>
+        <Campo rotulo="Concurso">{question.concurso || '—'}</Campo>
+        <Campo rotulo="Ano">{question.ano ?? '—'}</Campo>
         <Campo rotulo="Tags">
           {question.tags?.length ? (
             <div className="flex flex-wrap gap-1.5">
