@@ -195,6 +195,55 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         return instance
 
 
+class CatalogoCarregadoField(serializers.Field):
+    """Disciplina, banca, tipo ou tag já buscada no banco: o valor é o próprio objeto."""
+    def to_internal_value(self, data):
+        return data
+
+    def to_representation(self, value):
+        return str(value)
+
+
+class QuestionImportSerializer(QuestionCreateSerializer):
+    """
+    Importação em lote: mesmas regras do cadastro manual mais as do arquivo.
+    A tag é obrigatória e a múltipla escolha tem exatamente 5 alternativas.
+
+    O catálogo e o enunciado repetido são conferidos em lote por quem chama
+    (importacao_questoes.py), para não fazer uma consulta por linha.
+    """
+    nature     = CatalogoCarregadoField()
+    discipline = CatalogoCarregadoField()
+    banca      = CatalogoCarregadoField()
+    tags       = serializers.ListField(child=CatalogoCarregadoField(), allow_empty=False)
+
+    TOTAL_ALTERNATIVAS = 5
+
+    class Meta(QuestionCreateSerializer.Meta):
+        extra_kwargs = {
+            'type':     {'required': True},
+            'concurso': {'required': True, 'allow_blank': False},
+            'ano':      {'required': True, 'allow_null': False},
+        }
+
+    def validate_text(self, value):
+        return value.strip()
+
+    def validate(self, attrs):
+        opcoes = attrs['options']
+        if attrs['type'] == 'multiple_choice' and len(opcoes) != self.TOTAL_ALTERNATIVAS:
+            raise serializers.ValidationError({
+                'options': f'A múltipla escolha precisa de exatamente {self.TOTAL_ALTERNATIVAS} alternativas.',
+            })
+        textos = [o['text'] for o in opcoes]
+        if len(set(textos)) != len(textos):
+            raise serializers.ValidationError({'options': 'As alternativas precisam ser diferentes entre si.'})
+        if sum(1 for o in opcoes if o.get('is_correct')) != 1:
+            raise serializers.ValidationError({'options': 'Marque exatamente uma alternativa como correta.'})
+        attrs['text'] = remover_alternativas_do_enunciado(attrs['text'], opcoes)
+        return attrs
+
+
 # ─── QuizInvite ───────────────────────────────────────────────────────────────
 
 class QuizInviteSerializer(serializers.ModelSerializer):
