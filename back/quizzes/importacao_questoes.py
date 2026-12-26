@@ -264,8 +264,11 @@ def _alternativas(valores: dict, formato, erros: _Erros) -> list:
             erros.add('alternativas', 'em Verdadeiro / Falso, deixe vazias ou use A = Verdadeiro e B = Falso')
         return list(_VERDADEIRO_FALSO)
 
-    if len(textos) != len(LETRAS):
-        erros.add('alternativas', f'informe exatamente {len(LETRAS)} alternativas')
+    # Sem a E, a questão tem 4 alternativas. Se a E veio com erro, ela conta.
+    if len(textos) == len(LETRAS) and not textos[-1] and COLUNAS_ALTERNATIVAS[-1] not in erros.por_campo:
+        textos = textos[:-1]
+    if len(textos) not in QuestionImportSerializer.TOTAIS_ALTERNATIVAS:
+        erros.add('alternativas', 'informe 4 ou 5 alternativas')
     else:
         for coluna, texto in zip(COLUNAS_ALTERNATIVAS, textos):
             if not texto:
@@ -324,10 +327,13 @@ def _analisar_linha(linha: LinhaArquivo, catalogo: Catalogo, serializer):
 
     formato = dados.get('type')
     alternativas = _alternativas(valores, formato, erros)
-    letras = LETRAS[:2] if formato == 'true_false' else LETRAS
+    if formato == 'true_false' or len(alternativas) in QuestionImportSerializer.TOTAIS_ALTERNATIVAS:
+        letras = LETRAS[:len(alternativas)]
+    else:
+        letras = LETRAS
     correta = texto('correta').upper()
     if len(correta) != 1 or correta not in letras:
-        erros.add('correta', f'use A {"ou B" if formato == "true_false" else "a E"}')
+        erros.add('correta', f'use A {"ou" if len(letras) == 2 else "a"} {letras[-1]}')
         indice_correta = 0
     else:
         indice_correta = LETRAS.index(correta)

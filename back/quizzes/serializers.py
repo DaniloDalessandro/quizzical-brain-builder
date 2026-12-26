@@ -207,7 +207,7 @@ class CatalogoCarregadoField(serializers.Field):
 class QuestionImportSerializer(QuestionCreateSerializer):
     """
     Importação em lote: mesmas regras do cadastro manual mais as do arquivo.
-    A tag é obrigatória e a múltipla escolha tem exatamente 5 alternativas.
+    A tag é obrigatória e a múltipla escolha tem 4 ou 5 alternativas.
 
     O catálogo e o enunciado repetido são conferidos em lote por quem chama
     (importacao_questoes.py), para não fazer uma consulta por linha.
@@ -217,7 +217,7 @@ class QuestionImportSerializer(QuestionCreateSerializer):
     banca      = CatalogoCarregadoField()
     tags       = serializers.ListField(child=CatalogoCarregadoField(), allow_empty=False)
 
-    TOTAL_ALTERNATIVAS = 5
+    TOTAIS_ALTERNATIVAS = (4, 5)
 
     class Meta(QuestionCreateSerializer.Meta):
         extra_kwargs = {
@@ -231,10 +231,8 @@ class QuestionImportSerializer(QuestionCreateSerializer):
 
     def validate(self, attrs):
         opcoes = attrs['options']
-        if attrs['type'] == 'multiple_choice' and len(opcoes) != self.TOTAL_ALTERNATIVAS:
-            raise serializers.ValidationError({
-                'options': f'A múltipla escolha precisa de exatamente {self.TOTAL_ALTERNATIVAS} alternativas.',
-            })
+        if attrs['type'] == 'multiple_choice' and len(opcoes) not in self.TOTAIS_ALTERNATIVAS:
+            raise serializers.ValidationError({'options': 'A múltipla escolha precisa de 4 ou 5 alternativas.'})
         textos = [o['text'] for o in opcoes]
         if len(set(textos)) != len(textos):
             raise serializers.ValidationError({'options': 'As alternativas precisam ser diferentes entre si.'})
