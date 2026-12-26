@@ -253,6 +253,13 @@ class Question(models.Model):
     concurso  = models.CharField(max_length=200, blank=True, default='')
     ano       = models.PositiveSmallIntegerField(null=True, blank=True, db_index=True)
     order_index = models.PositiveIntegerField(default=0)
+    # Importação em lote de onde a questão veio (vazio = cadastro manual ou IA).
+    importacao = models.ForeignKey(
+        'ImportacaoQuestoes',
+        on_delete=models.SET_NULL,
+        related_name='questoes',
+        null=True, blank=True,
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -280,6 +287,48 @@ class Question(models.Model):
     def soft_delete(self):
         self.deleted_at = timezone.now()
         self.save(update_fields=['deleted_at'])
+
+
+# ─── ImportacaoQuestoes ───────────────────────────────────────────────────────
+
+class ImportacaoQuestoes(models.Model):
+    """Histórico das importações de questões em lote (planilha ou JSON)."""
+    STATUS_CONCLUIDA = 'concluida'
+    STATUS_FALHOU    = 'falhou'
+    STATUS_DESFEITA  = 'desfeita'
+    STATUS_CHOICES = [
+        (STATUS_CONCLUIDA, 'Concluída'),
+        (STATUS_FALHOU,    'Falhou'),
+        (STATUS_DESFEITA,  'Desfeita'),
+    ]
+
+    id              = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    # Gerada pela tela a cada arquivo: clique duplo ou reenvio devolve a mesma
+    # importação. Fica vazia quando a gravação falha, para poder tentar de novo.
+    chave           = models.UUIDField(unique=True, null=True, blank=True, editable=False)
+    arquivo_nome    = models.CharField(max_length=255)
+    status          = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_CONCLUIDA, db_index=True)
+    total           = models.PositiveIntegerField(default=0)
+    total_inseridas = models.PositiveIntegerField(default=0)
+    total_ignoradas = models.PositiveIntegerField(default=0, help_text='Questões repetidas (no arquivo ou no banco).')
+    total_erros     = models.PositiveIntegerField(default=0)
+    # Uma entrada por linha do arquivo: linha, enunciado, situacao e motivo.
+    relatorio       = models.JSONField(default=list, blank=True)
+    # Disciplinas, bancas e tags criadas nesta importação.
+    criados         = models.JSONField(default=dict, blank=True)
+
+    criado_em       = models.DateTimeField(auto_now_add=True, db_index=True)
+    criado_por      = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='importacoes_questoes_criadas')
+    atualizado_em   = models.DateTimeField(auto_now=True)
+    atualizado_por  = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='importacoes_questoes_atualizadas')
+
+    class Meta:
+        ordering = ['-criado_em']
+        verbose_name = 'Importação de Questões'
+        verbose_name_plural = 'Importações de Questões'
+
+    def __str__(self):
+        return f'{self.arquivo_nome} ({self.get_status_display()})'
 
 
 # ─── QuizQuestion (M2M through) ───────────────────────────────────────────────

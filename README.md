@@ -402,6 +402,30 @@ Sempre usar `credentials: 'include'` nas chamadas fetch do frontend.
 
 ---
 
+## Importacao de questoes em lote
+
+Admin > Perguntas > **Importar questões**. Aceita `.xlsx`, `.csv` (`;`, `,` ou tab; UTF-8 ou o do Excel) e `.json`. Os modelos `.xlsx` e `.json` sao baixados na propria tela.
+
+Colunas: `enunciado | formato | tipo | disciplina | banca | concurso | ano | tags | alternativa_a ... alternativa_e | correta | ativo`. So `ativo` pode ficar vazio (= SIM); `tags` separa por `;`.
+
+| Rota (`/api/simulados/questions/importacoes/`) | O que faz |
+|---|---|
+| `GET modelo/?tipo=xlsx\|json` | Baixa o modelo |
+| `POST previa/` | Valida e devolve a previa, sem gravar (`arquivo`, `criar_faltantes`) |
+| `POST /` | Valida de novo e grava (`arquivo`, `chave`, `criar_faltantes`, `somente_validas`) |
+| `GET /` | Historico (admin ve todas; os demais, so as proprias) |
+| `GET {id}/relatorio/` | `.csv` com o resultado de cada linha |
+| `POST {id}/desfazer/` | Exclui (soft delete) as questoes, se nenhuma foi respondida ou usada em simulado ou quiz ao vivo |
+
+- **Permissao:** `add_question` em todas as rotas; `criar_faltantes` exige tambem `manage_catalog`. Tipo inexistente e sempre erro.
+- **Regras:** `QuestionImportSerializer` herda do serializer do cadastro manual. Regra nova de questao entra em `QuestionCreateSerializer` e vale para os dois.
+- **Gravacao:** uma transacao, `bulk_create` e trava no Postgres (uma importacao por vez). A `chave` (UUID gerado pela tela) impede duplicar em clique duplo ou reenvio.
+- **`bulk_create` nao dispara signals:** a CAIXA ALTA do `concurso` e aplicada no codigo e a auditoria registra uma linha por importacao, nao por questao.
+- **Verdadeiro / Falso:** alternativas vazias; `correta` A = Verdadeiro, B = Falso.
+- **Codigo:** `back/quizzes/importacao_arquivos.py` (leitura), `importacao_questoes.py` (validacao e gravacao), `importacao_views.py` (API) e `front/src/components/admin/ImportarQuestoesDialog.tsx`.
+
+---
+
 ## Health Checks
 
 | Endpoint | Tipo | O que verifica |
@@ -474,6 +498,8 @@ As imagens ficam no GHCR por SHA — rollback não requer rebuild.
 | `CSRF_TRUSTED_ORIGINS` | Nao | Idem CORS |
 | `COOKIE_SECURE` | Nao | True em HTTPS |
 | `FRONTEND_URL` | Nao | URL do frontend |
+| `IMPORTACAO_QUESTOES_MAX_MB` | Nao | Tamanho maximo do arquivo da importacao de questoes (padrao 5) |
+| `IMPORTACAO_QUESTOES_MAX_QUESTOES` | Nao | Maximo de questoes por arquivo (padrao 2000) |
 | `RUN_MIGRATIONS` | Nao | true/false — controla migrate no startup |
 | `APP_VERSION` | Nao | SHA do commit (usado pelo Sentry como release) |
 | `SENTRY_DSN` | Nao | DSN Sentry backend |
