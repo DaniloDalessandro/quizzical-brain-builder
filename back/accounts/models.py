@@ -568,6 +568,8 @@ class AuditLog(models.Model):
         ('question_created',       'Pergunta criada'),
         ('question_updated',       'Pergunta editada'),
         ('question_deleted',       'Pergunta excluída'),
+        ('questions_imported',     'Perguntas importadas'),
+        ('questions_import_undone', 'Importação de perguntas desfeita'),
         ('participation_started',  'Participação iniciada'),
         ('participation_finished', 'Participação finalizada'),
         ('invite_sent',            'Convite enviado'),

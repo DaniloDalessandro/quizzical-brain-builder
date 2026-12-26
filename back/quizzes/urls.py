@@ -1,6 +1,7 @@
 from django.urls import include, path
 from . import views
 from . import ai_views
+from . import importacao_views
 from . import feedback_views
 from . import relatorio_desempenho
 
@@ -30,6 +31,13 @@ urlpatterns = [
     # ── Question Bank ─────────────────────────────────────────────────────────
     path('questions/',                    views.QuestionBankView.as_view(),   name='question-bank'),
     path('questions/<uuid:question_id>/', views.QuestionDetailView.as_view(), name='question-detail'),
+
+    # ── Importação em lote (planilha ou JSON) ─────────────────────────────────
+    path('questions/importacoes/',        importacao_views.ImportacaoListCreateView.as_view(), name='importacao-questoes'),
+    path('questions/importacoes/previa/', importacao_views.ImportacaoPreviaView.as_view(),     name='importacao-questoes-previa'),
+    path('questions/importacoes/modelo/', importacao_views.ImportacaoModeloView.as_view(),     name='importacao-questoes-modelo'),
+    path('questions/importacoes/<uuid:pk>/relatorio/', importacao_views.ImportacaoRelatorioView.as_view(), name='importacao-questoes-relatorio'),
+    path('questions/importacoes/<uuid:pk>/desfazer/',  importacao_views.ImportacaoDesfazerView.as_view(),  name='importacao-questoes-desfazer'),
 
     # ── AI Question Import ────────────────────────────────────────────────────
     path('questions/ai/import/',                     ai_views.AiQuestionImportView.as_view(),       name='ai-question-import'),

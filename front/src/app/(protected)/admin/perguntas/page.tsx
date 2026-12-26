@@ -54,6 +54,7 @@ import { DeleteConfirmDialog } from '@/components/admin/DeleteConfirmDialog';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TagMultiSelect } from '@/components/ui/tag-multi-select';
 import { CreateQuestionWithAiDialog } from '@/components/quiz/CreateQuestionWithAiDialog';
+import { ImportarQuestoesDialog } from '@/components/admin/ImportarQuestoesDialog';
 import { QuestionDetails } from '@/components/admin/QuestionDetails';
 
 /* ═══════════════════════════════════════════════════════════ */
@@ -256,6 +257,9 @@ export default function QuestionsAdminPage() {
 
   useEffect(() => { fetchData();     }, [fetchData]);
   useEffect(() => { fetchCatalogs(); }, [fetchCatalogs]);
+
+  /* A importação em lote pode ter criado disciplinas, bancas e tags */
+  const aoImportar = useCallback(() => { fetchData(); fetchCatalogs(); }, [fetchData, fetchCatalogs]);
 
   /* ?create=1 URL param */
   useEffect(() => {
@@ -711,6 +715,7 @@ export default function QuestionsAdminPage() {
             <Button onClick={openCreate} className="gap-2 shadow-sm">
               <Plus className="h-4 w-4" />Nova Pergunta
             </Button>
+            <ImportarQuestoesDialog onSuccess={aoImportar} />
             {isAdmin && <CreateQuestionWithAiDialog onSuccess={fetchData} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

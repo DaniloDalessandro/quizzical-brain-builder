@@ -220,6 +220,10 @@ EMBEDDING_API_URL = config('EMBEDDING_API_URL', default='https://api.deepseek.co
 EMBEDDING_MODEL   = config('EMBEDDING_MODEL',   default='text-embedding-ada-002')
 EMBEDDING_DIM     = config('EMBEDDING_DIM',     default=1536, cast=int)
 
+# ─── Importação de questões em lote ───────────────────────────────────────────
+IMPORTACAO_QUESTOES_MAX_MB       = config('IMPORTACAO_QUESTOES_MAX_MB', default=5, cast=int)
+IMPORTACAO_QUESTOES_MAX_QUESTOES = config('IMPORTACAO_QUESTOES_MAX_QUESTOES', default=2000, cast=int)
+
 # ─── Redis ────────────────────────────────────────────────────────────────────
 REDIS_URL = config('REDIS_URL', default='redis://127.0.0.1:6379/0')
 

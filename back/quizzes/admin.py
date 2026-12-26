@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     Quiz, Question, Option, QuizQuestion, QuizDiscipline, QuizLocality,
-    Discipline, QuizNature, Banca, Tag, ScoringRule,
+    Discipline, QuizNature, Banca, Tag, ScoringRule, ImportacaoQuestoes,
     QuizInvite, UserQuizShortcut, Participation, UserAnswer,
     Notification, GlobalNotice, GlobalNoticeDismiss,
 )
@@ -256,3 +256,24 @@ class AvisoGlobalAdmin(admin.ModelAdmin):
     readonly_fields = ['created_at', 'updated_at']
     raw_id_fields = ['created_by', 'updated_by']
     inlines = [GlobalNoticeDismissInline]
+
+
+# ─── Importação de questões em lote ───────────────────────────────────────────
+
+@admin.register(ImportacaoQuestoes)
+class ImportacaoQuestoesAdmin(admin.ModelAdmin):
+    list_display = ['arquivo_nome', 'status', 'total', 'total_inseridas', 'total_ignoradas', 'total_erros', 'criado_por', 'criado_em']
+    list_filter = ['status']
+    search_fields = ['arquivo_nome', 'criado_por__email']
+    ordering = ['-criado_em']
+    raw_id_fields = ['criado_por', 'atualizado_por']
+
+    # Histórico: só leitura. Desfazer é pela tela de Perguntas.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
