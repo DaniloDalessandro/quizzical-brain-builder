@@ -20,7 +20,7 @@ COLUNAS = [
     'enunciado', 'formato', 'tipo', 'disciplina', 'banca', 'concurso', 'ano', 'tags',
     *COLUNAS_ALTERNATIVAS, 'correta', 'ativo',
 ]
-COLUNAS_OPCIONAIS = {'ativo'}
+COLUNAS_OPCIONAIS = {'alternativa_e', 'ativo'}   # questão de 4 alternativas não tem a E
 EXTENSOES = ('.xlsx', '.csv', '.json')
 
 # Um .xlsx é um zip: limite do conteúdo aberto, contra "zip bomb".
@@ -284,8 +284,7 @@ EXEMPLOS = [
         'formato': 'Múltipla Escolha', 'tipo': 'CERTIFICAÇÃO', 'disciplina': 'CCNA (200-301)',
         'banca': 'NEXUSAI', 'concurso': 'CCNA', 'ano': 2026, 'tags': ['ROTEAMENTO', 'COMANDOS IOS'],
         'alternativas': [
-            'A tabela de roteamento', 'A tabela ARP', 'A configuração salva',
-            'Os vizinhos CDP', 'As VLANs cadastradas',
+            'A tabela de roteamento', 'A tabela ARP', 'A configuração salva', 'Os vizinhos CDP',
         ],
         'correta': 'A', 'ativo': True,
     },
@@ -307,9 +306,10 @@ def modelo_xlsx() -> bytes:
     folha.title = 'Questões'
     folha.append(COLUNAS)
     for q in EXEMPLOS:
+        alternativas = q['alternativas'] + [''] * (len(LETRAS) - len(q['alternativas']))
         folha.append([
             q['enunciado'], q['formato'], q['tipo'], q['disciplina'], q['banca'], q['concurso'], q['ano'],
-            '; '.join(q['tags']), *q['alternativas'], q['correta'], 'SIM' if q['ativo'] else 'NAO',
+            '; '.join(q['tags']), *alternativas, q['correta'], 'SIM' if q['ativo'] else 'NAO',
         ])
     larguras = {'enunciado': 60, 'formato': 20, 'disciplina': 26, 'tags': 30}
     for indice, coluna in enumerate(COLUNAS, start=1):
@@ -337,10 +337,10 @@ def modelo_xlsx() -> bytes:
     ajuda = pasta.create_sheet('Instruções')
     for texto in (
         'Apague as questões de exemplo antes de enviar.',
-        'Não mude o nome das colunas. Só a coluna "ativo" pode ficar vazia (vazio = SIM).',
-        'Múltipla Escolha: preencha as 5 alternativas, todas diferentes entre si.',
+        'Não mude o nome das colunas. Só "ativo" (vazio = SIM) e "alternativa_e" podem ficar vazias.',
+        'Múltipla Escolha: preencha 4 ou 5 alternativas, todas diferentes entre si. Com 4, deixe a alternativa_e vazia.',
         'Verdadeiro / Falso: deixe as alternativas vazias; correta A = Verdadeiro, B = Falso.',
-        'correta: a letra da alternativa certa, de A a E.',
+        'correta: a letra da alternativa certa, de A a E (de A a D se a questão tiver 4).',
         'tags: separe por ponto e vírgula. Informe ao menos uma.',
         'tipo, disciplina, banca e tags são buscados pelo nome, sem diferenciar maiúsculas nem acentos.',
         'Enunciado que já existe no banco é ignorado.',

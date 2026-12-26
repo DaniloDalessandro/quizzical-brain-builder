@@ -182,6 +182,24 @@ class TestArquivoValido:
         res = previa(cliente, arq_json([questao(9, formato='Verdadeiro/Falso', alternativas=[], correta='C')]))
         assert motivos(res) == ['Linha 1, correta: use A ou B']
 
+    @pytest.mark.parametrize('formato', ['json', 'csv', 'xlsx'])
+    def test_4_e_5_alternativas_no_mesmo_arquivo(self, cliente, formato):
+        quatro = ['DHCP', 'DNS', 'ARP', 'NTP'] + ([] if formato == 'json' else [''])
+        res = confirmar(cliente, ARQUIVOS[formato]([questao(1, alternativas=quatro, correta='D'), questao(2, correta='E')]))
+        assert res.status_code == 201, res.data
+        salvas = [
+            list(q.options.order_by('order_index').values_list('text', 'is_correct'))
+            for q in Question.objects.order_by('text')
+        ]
+        assert [len(s) for s in salvas] == [4, 5]
+        assert [[t for t, certa in s if certa] for s in salvas] == [['NTP'], ['SNMP']]
+
+    def test_planilha_sem_a_coluna_e(self, cliente):
+        def sem_coluna_e(folha):
+            folha.delete_cols(COLUNAS.index('alternativa_e') + 1)
+        res = previa(cliente, arq_xlsx([questao(1)], ajustar=sem_coluna_e))
+        assert res.data['totais']['validas'] == 1, res.data
+
     def test_ativo_vazio_vale_sim(self, cliente):
         assert confirmar(cliente, arq_csv([questao(1, ativo=''), questao(2, ativo='não')])).status_code == 201
         assert dict(Question.objects.values_list('text', 'is_active')) == {
@@ -210,6 +228,9 @@ class TestValidacao:
         ({'correta': 'AB'}, 'Linha 2, correta: use A a E'),
         ({'correta': ''}, 'Linha 2, correta: use A a E'),
         ({'alternativas': ['A1', 'B1', '', 'D1', 'E1']}, 'Linha 2, alternativa_c: preencha a alternativa'),
+        ({'alternativas': ['A1', 'B1', 'C1', '', 'E1']}, 'Linha 2, alternativa_d: preencha a alternativa'),
+        ({'alternativas': ['A1', 'B1', 'C1', '', '']}, 'Linha 2, alternativa_d: preencha a alternativa'),
+        ({'alternativas': ['A1', 'B1', 'C1', 'D1', ''], 'correta': 'E'}, 'Linha 2, correta: use A a D'),
         ({'alternativas': ['X', 'X', 'C1', 'D1', 'E1']}, 'Linha 2, alternativas: As alternativas precisam ser diferentes entre si'),
         ({'enunciado': ' '}, 'Linha 2, enunciado: preencha o campo'),
         ({'formato': 'Dissertativa'}, 'Linha 2, formato: use Múltipla Escolha ou Verdadeiro / Falso'),
@@ -233,8 +254,8 @@ class TestValidacao:
         assert len(encontrados) == 1 and encontrados[0].startswith(motivo), encontrados
 
     def test_json_com_quantidade_errada_de_alternativas(self, cliente):
-        res = previa(cliente, arq_json([questao(1, alternativas=['A', 'B', 'C', 'D']), questao(2, alternativas=list('ABCDEF'))]))
-        assert motivos(res) == [f'Linha {n}, alternativas: informe exatamente 5 alternativas' for n in (1, 2)]
+        res = previa(cliente, arq_json([questao(1, alternativas=['A', 'B', 'C']), questao(2, alternativas=list('ABCDEF'))]))
+        assert motivos(res) == [f'Linha {n}, alternativas: informe 4 ou 5 alternativas' for n in (1, 2)]
 
     def test_json_com_tipos_errados_nao_quebra(self, cliente):
         res = previa(cliente, arq_json([
