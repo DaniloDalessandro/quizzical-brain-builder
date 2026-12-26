@@ -328,7 +328,7 @@ const ADMIN_GUIDES = [
     hrefLabel: 'Ir para Banco de Questões',
     steps: [
       { label: 'Acesse "Questões" e clique em "Importar questões".', note: null },
-      { label: 'Baixe o modelo .xlsx ou .json, apague os exemplos e preencha uma questão por linha.', note: 'Múltipla escolha precisa das 5 alternativas preenchidas e diferentes.' },
+      { label: 'Baixe o modelo .xlsx ou .json, apague os exemplos e preencha uma questão por linha.', note: 'Múltipla escolha aceita 4 ou 5 alternativas, todas diferentes. Com 4, deixe a alternativa_e vazia.' },
       { label: 'Envie o arquivo (.xlsx, .csv ou .json) e confira a prévia. Nada é gravado nesta etapa.', note: null },
       { label: 'Se faltar disciplina, banca ou tag, corrija o arquivo ou ligue "Criar as que faltam".', note: null },
       { label: 'Confirme e baixe o relatório. Na aba "Histórico" dá para desfazer a importação.', note: 'Só dá para desfazer se nenhuma questão tiver sido respondida ou usada em simulado.' },

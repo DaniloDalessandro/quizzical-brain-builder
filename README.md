@@ -406,7 +406,7 @@ Sempre usar `credentials: 'include'` nas chamadas fetch do frontend.
 
 Admin > Perguntas > **Importar questões**. Aceita `.xlsx`, `.csv` (`;`, `,` ou tab; UTF-8 ou o do Excel) e `.json`. Os modelos `.xlsx` e `.json` sao baixados na propria tela.
 
-Colunas: `enunciado | formato | tipo | disciplina | banca | concurso | ano | tags | alternativa_a ... alternativa_e | correta | ativo`. So `ativo` pode ficar vazio (= SIM); `tags` separa por `;`.
+Colunas: `enunciado | formato | tipo | disciplina | banca | concurso | ano | tags | alternativa_a ... alternativa_e | correta | ativo`. Podem ficar vazias so `ativo` (= SIM) e `alternativa_e`; `tags` separa por `;`.
 
 | Rota (`/api/simulados/questions/importacoes/`) | O que faz |
 |---|---|
@@ -421,6 +421,7 @@ Colunas: `enunciado | formato | tipo | disciplina | banca | concurso | ano | tag
 - **Regras:** `QuestionImportSerializer` herda do serializer do cadastro manual. Regra nova de questao entra em `QuestionCreateSerializer` e vale para os dois.
 - **Gravacao:** uma transacao, `bulk_create` e trava no Postgres (uma importacao por vez). A `chave` (UUID gerado pela tela) impede duplicar em clique duplo ou reenvio.
 - **`bulk_create` nao dispara signals:** a CAIXA ALTA do `concurso` e aplicada no codigo e a auditoria registra uma linha por importacao, nao por questao.
+- **Multipla Escolha:** 4 ou 5 alternativas. Com 4, `alternativa_e` fica vazia (ou a coluna nem existe) e `correta` vai de A a D; no `.json`, a lista tem 4 itens.
 - **Verdadeiro / Falso:** alternativas vazias; `correta` A = Verdadeiro, B = Falso.
 - **Codigo:** `back/quizzes/importacao_arquivos.py` (leitura), `importacao_questoes.py` (validacao e gravacao), `importacao_views.py` (API) e `front/src/components/admin/ImportarQuestoesDialog.tsx`.
 
