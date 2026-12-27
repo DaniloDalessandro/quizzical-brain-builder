@@ -9,11 +9,11 @@ class EvolutionConfig(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     base_url = models.URLField(verbose_name="URL base", help_text="Ex: http://evolution-api:8080")
     api_key = models.CharField(max_length=255, verbose_name="API Key")
-    instance_name = models.CharField(max_length=100, verbose_name="Nome da instancia")
+    instance_name = models.CharField(max_length=100, verbose_name="Nome da instância")
     is_active = models.BooleanField(default=True, verbose_name="Ativo")
     # Limites de envio
-    min_interval_seconds = models.PositiveIntegerField(default=8, verbose_name="Intervalo minimo (seg)")
-    max_interval_seconds = models.PositiveIntegerField(default=25, verbose_name="Intervalo maximo (seg)")
+    min_interval_seconds = models.PositiveIntegerField(default=8, verbose_name="Intervalo mínimo (seg)")
+    max_interval_seconds = models.PositiveIntegerField(default=25, verbose_name="Intervalo máximo (seg)")
     max_per_minute = models.PositiveIntegerField(default=6, verbose_name="Max por minuto")
     max_per_hour = models.PositiveIntegerField(default=100, verbose_name="Max por hora")
     max_per_day = models.PositiveIntegerField(default=500, verbose_name="Max por dia")
@@ -24,8 +24,8 @@ class EvolutionConfig(models.Model):
 
     class Meta:
         db_table = "whatsapp_evolution_config"
-        verbose_name = "Configuracao Evolution API"
-        verbose_name_plural = "Configuracoes Evolution API"
+        verbose_name = "Configuração Evolution API"
+        verbose_name_plural = "Configurações Evolution API"
 
     def __str__(self):
         return f"{self.instance_name} ({self.base_url})"
@@ -48,7 +48,7 @@ class WhatsAppTemplate(models.Model):
     category = models.CharField(
         max_length=30, choices=CATEGORY_CHOICES, default="geral", verbose_name="Categoria"
     )
-    content = models.TextField(verbose_name="Conteudo")
+    content = models.TextField(verbose_name="Conteúdo")
     is_favorite = models.BooleanField(default=False, verbose_name="Favorito")
     is_active = models.BooleanField(default=True, verbose_name="Ativo")
     created_by = models.ForeignKey(
@@ -96,7 +96,7 @@ class WhatsAppMessage(models.Model):
 
     TYPE_CHOICES = [
         (TYPE_MANUAL, "Manual"),
-        (TYPE_AUTOMATION, "Automatico"),
+        (TYPE_AUTOMATION, "Automático"),
         (TYPE_BULK, "Envio em lote"),
     ]
 
@@ -106,11 +106,11 @@ class WhatsAppMessage(models.Model):
         null=True, blank=True,
         on_delete=models.SET_NULL,
         related_name="whatsapp_messages",
-        verbose_name="Destinatario",
+        verbose_name="Destinatário",
     )
     recipient_phone = models.CharField(max_length=30, verbose_name="Telefone/WhatsApp")
-    recipient_name = models.CharField(max_length=200, blank=True, verbose_name="Nome destinatario")
-    content = models.TextField(verbose_name="Conteudo enviado")
+    recipient_name = models.CharField(max_length=200, blank=True, verbose_name="Nome destinatário")
+    content = models.TextField(verbose_name="Conteúdo enviado")
     template = models.ForeignKey(
         WhatsAppTemplate,
         null=True, blank=True,
@@ -133,8 +133,8 @@ class WhatsAppMessage(models.Model):
     # {"type": "image", "media_id": "<uuid>", "caption": "..."}. Vazio = texto simples.
     parts = models.JSONField(default=list, blank=True, verbose_name="Partes da mensagem")
     parts_sent = models.PositiveSmallIntegerField(
-        default=0, verbose_name="Partes ja enviadas",
-        help_text="Numa nova tentativa, o envio continua da proxima parte (nao repete o que ja foi).",
+        default=0, verbose_name="Partes já enviadas",
+        help_text="Numa nova tentativa, o envio continua da próxima parte (não repete o que já foi).",
     )
     # Retry control
     attempt = models.PositiveSmallIntegerField(default=0, verbose_name="Tentativa")
@@ -180,7 +180,7 @@ class WhatsAppMedia(models.Model):
     file_name = models.CharField(max_length=255, verbose_name="Nome do arquivo")
     content_type = models.CharField(max_length=100, verbose_name="Tipo")
     size = models.PositiveIntegerField(verbose_name="Tamanho (bytes)")
-    data = models.BinaryField(verbose_name="Conteudo")
+    data = models.BinaryField(verbose_name="Conteúdo")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Criado em")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Atualizado em")
     created_by = models.ForeignKey(
@@ -195,8 +195,8 @@ class WhatsAppMedia(models.Model):
     class Meta:
         db_table = "whatsapp_media"
         ordering = ["-created_at"]
-        verbose_name = "Midia WhatsApp"
-        verbose_name_plural = "Midias WhatsApp"
+        verbose_name = "Mídia WhatsApp"
+        verbose_name_plural = "Mídias WhatsApp"
 
     def __str__(self):
         return f"{self.file_name} ({self.size} bytes)"

@@ -44,7 +44,7 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
 def _call_deepseek(messages: list, temperature: float = 0.1) -> str:
     api_key = getattr(settings, 'DEEPSEEK_API_KEY', None)
     if not api_key:
-        raise ValueError('DEEPSEEK_API_KEY nao configurada')
+        raise ValueError('DEEPSEEK_API_KEY não configurada')
 
     resp = requests.post(
         DEEPSEEK_URL,
@@ -66,16 +66,16 @@ def _parse_json(text: str) -> dict | list:
 
 # ─── Etapa 1: Analisa o edital e extrai os cargos ────────────────────────────
 
-ANALYZE_SYSTEM = """Voce e um especialista em analise de editais de concursos publicos brasileiros.
+ANALYZE_SYSTEM = """Você é um especialista em análise de editais de concursos públicos brasileiros.
 Ao receber o texto de um edital, identifique TODOS os cargos/vagas listados no concurso.
-Retorne APENAS um JSON valido no seguinte formato (sem texto adicional):
+Retorne APENAS um JSON válido no seguinte formato (sem texto adicional):
 {
   "concurso": "Nome do concurso",
-  "orgao": "Nome do orgao/instituicao",
+  "orgao": "Nome do órgão/instituição",
   "cargos": [
     {
       "cargo": "Nome exato do cargo",
-      "escolaridade": "Nivel de escolaridade exigido",
+      "escolaridade": "Nível de escolaridade exigido",
       "vagas": 10
     }
   ]
@@ -84,8 +84,8 @@ Retorne APENAS um JSON valido no seguinte formato (sem texto adicional):
 Regras:
 - Inclua todos os cargos encontrados no edital
 - Se houver sub-cargos ou especialidades, liste cada um separadamente
-- Nao invente cargos que nao estejam no edital
-- vagas pode ser null se nao especificado"""
+- Não invente cargos que não estejam no edital
+- vagas pode ser null se não especificado"""
 
 ANALYZE_USER_TMPL = """Analise o seguinte edital e extraia todos os cargos/vagas:
 
@@ -96,7 +96,7 @@ def analyze_edital(pdf_bytes: bytes) -> dict:
     """Retorna {concurso, orgao, cargos: [{cargo, escolaridade, vagas}]}."""
     text = _extract_pdf_text(pdf_bytes)
     if not text.strip():
-        raise ValueError('Nao foi possivel extrair texto do PDF. Verifique se o arquivo e valido.')
+        raise ValueError('Não foi possível extrair texto do PDF. Verifique se o arquivo é válido.')
 
     messages = [
         {'role': 'system', 'content': ANALYZE_SYSTEM},
@@ -105,24 +105,24 @@ def analyze_edital(pdf_bytes: bytes) -> dict:
     raw = _call_deepseek(messages)
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'cargos' not in result:
-        raise ValueError('Resposta inesperada do agente de analise')
+        raise ValueError('Resposta inesperada do agente de análise')
     return result
 
 
 # ─── Etapa 2: Gera o plano de estudos completo ───────────────────────────────
 
-PLAN_SYSTEM = """Voce e um especialista em educacao e preparacao para concursos publicos brasileiros.
-Sua tarefa e criar um plano de estudos completo e detalhado para um candidato.
+PLAN_SYSTEM = """Você é um especialista em educação e preparação para concursos públicos brasileiros.
+Sua tarefa é criar um plano de estudos completo e detalhado para um candidato.
 
 Analise o edital fornecido e gere um plano de estudos para o cargo especificado.
 
-Retorne APENAS um JSON valido no seguinte formato (sem markdown, sem texto adicional):
+Retorne APENAS um JSON válido no seguinte formato (sem markdown, sem texto adicional):
 {
   "title": "Plano de Estudos - [Nome do Concurso] - [Cargo]",
   "concurso": "Nome do concurso",
-  "orgao": "Nome do orgao",
+  "orgao": "Nome do órgão",
   "cargo": "Cargo selecionado",
-  "strategy": "Descricao da estrategia geral de estudos em 2-3 paragrafos",
+  "strategy": "Descrição da estratégia geral de estudos em 2-3 parágrafos",
   "total_hours": 300,
   "daily_hours": 3.0,
   "weekly_hours": 21.0,
@@ -134,10 +134,10 @@ Retorne APENAS um JSON valido no seguinte formato (sem markdown, sem texto adici
       "from_edital": true,
       "total_hours": 60,
       "weekly_hours": 5.0,
-      "recommendation": "Recomendacao especifica para esta disciplina",
+      "recommendation": "Recomendação específica para esta disciplina",
       "topics": [
         {
-          "name": "Nome do topico",
+          "name": "Nome do tópico",
           "order": 1,
           "from_edital": true
         }
@@ -147,22 +147,22 @@ Retorne APENAS um JSON valido no seguinte formato (sem markdown, sem texto adici
 }
 
 Regras IMPORTANTES:
-- priority: 1=Alta, 2=Media, 3=Baixa
-- from_edital=true: conteudo encontrado diretamente no edital
-- from_edital=false: conteudo sugerido pela IA para aprofundamento
-- Para CADA disciplina do edital, expanda com subtopicos detalhados
-- Adicione topicos sugeridos (from_edital=false) alem dos do edital
-- Calcule horas proporcionais a importancia de cada disciplina
+- priority: 1=Alta, 2=Média, 3=Baixa
+- from_edital=true: conteúdo encontrado diretamente no edital
+- from_edital=false: conteúdo sugerido pela IA para aprofundamento
+- Para CADA disciplina do edital, expanda com subtópicos detalhados
+- Adicione tópicos sugeridos (from_edital=false) além dos do edital
+- Calcule horas proporcionais à importância de cada disciplina
 - total_hours deve ser a soma das horas de todas as disciplinas
-- A recomendacao de cada disciplina e especifica daquela disciplina (nao repita frases genericas em todas)
-- A estrategia geral segue o CICLO DE ESTUDOS (nunca cronograma por dia da semana): as disciplinas giram numa fila em blocos de 1h a 1h30, as de prioridade alta aparecem duas vezes por volta; em cada bloco 30% teoria e 70% questoes; revisoes de 24h, 7 dias e 30 dias; simulado completo no NexusIA a cada 30 dias e nas ultimas semanas
-- Toda pratica de questoes e feita em simulados no NexusIA (nunca mande resolver questoes em outro lugar)
-- As revisoes sao feitas pelas marcacoes, pelo caderno de erros e por simulados no NexusIA; nunca recomende resumos longos nem mapas mentais
-- Na estrategia, nao escreva horas por dia, por semana nem totais (esses numeros ja aparecem no plano e sao recalculados)
-- Nao invente estatisticas, percentuais de cobranca ou numeros que nao estejam no edital
-- weekly_hours do plano = soma das weekly_hours das disciplinas; daily_hours = media diaria (weekly_hours / 6)
-- Todas as disciplinas terminam juntas: total_hours da disciplina = weekly_hours da disciplina x numero de semanas do plano
-- Gere entre 8 e 20 topicos por disciplina para ser abrangente"""
+- A recomendação de cada disciplina é específica daquela disciplina (não repita frases genéricas em todas)
+- A estratégia geral segue o CICLO DE ESTUDOS (nunca cronograma por dia da semana): as disciplinas giram numa fila em blocos de 1h a 1h30, as de prioridade alta aparecem duas vezes por volta; em cada bloco 30% teoria e 70% questões; revisões de 24h, 7 dias e 30 dias; simulado completo no NexusIA a cada 30 dias e nas últimas semanas
+- Toda prática de questões é feita em simulados no NexusIA (nunca mande resolver questões em outro lugar)
+- As revisões são feitas pelas marcações, pelo caderno de erros e por simulados no NexusIA; nunca recomende resumos longos nem mapas mentais
+- Na estratégia, não escreva horas por dia, por semana nem totais (esses números já aparecem no plano e são recalculados)
+- Não invente estatísticas, percentuais de cobrança ou números que não estejam no edital
+- weekly_hours do plano = soma das weekly_hours das disciplinas; daily_hours = média diária (weekly_hours / 6)
+- Todas as disciplinas terminam juntas: total_hours da disciplina = weekly_hours da disciplina x número de semanas do plano
+- Gere entre 8 e 20 tópicos por disciplina para ser abrangente"""
 
 PLAN_USER_TMPL = """Edital:
 {text}
@@ -171,14 +171,14 @@ Cargo selecionado: {cargo}
 
 Gere um plano de estudos completo e detalhado para este cargo."""
 
-PLAN_FROM_QUIZ_TMPL = """Informacoes do simulado:
+PLAN_FROM_QUIZ_TMPL = """Informações do simulado:
 {context}
 
 Cargo: {cargo}
 
-Com base nessas informacoes, gere um plano de estudos completo e detalhado.
-Expanda cada disciplina com subtopicos abrangentes.
-Adicione tambem conteudos sugeridos (from_edital=false) para aprofundamento alem das disciplinas listadas."""
+Com base nessas informações, gere um plano de estudos completo e detalhado.
+Expanda cada disciplina com subtópicos abrangentes.
+Adicione também conteúdos sugeridos (from_edital=false) para aprofundamento além das disciplinas listadas."""
 
 
 FRASE_CALCULO = ('Resolva muitas questões de cálculo. A prática constante é fundamental '
@@ -260,7 +260,7 @@ def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     """Retorna dict pronto para salvar como StudyPlan + disciplinas + tópicos."""
     text = _extract_pdf_text(pdf_bytes)
     if not text.strip():
-        raise ValueError('Nao foi possivel extrair texto do PDF.')
+        raise ValueError('Não foi possível extrair texto do PDF.')
 
     messages = [
         {'role': 'system', 'content': PLAN_SYSTEM},
@@ -269,7 +269,7 @@ def generate_study_plan(pdf_bytes: bytes, cargo: str) -> dict:
     raw = _call_deepseek(messages, temperature=0.2)
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
-        raise ValueError('Resposta inesperada do agente de geracao de plano')
+        raise ValueError('Resposta inesperada do agente de geração de plano')
     return finalizar_plano(result)
 
 
@@ -277,7 +277,7 @@ def generate_plan_from_quiz(quiz_data: dict) -> dict:
     """Gera plano a partir dos metadados do simulado, sem PDF."""
     cargo = quiz_data.get('cargo', '').strip()
     if not cargo:
-        raise ValueError('O simulado nao possui cargo cadastrado.')
+        raise ValueError('O simulado não possui cargo cadastrado.')
 
     lines = []
     if quiz_data.get('title'):
@@ -290,7 +290,7 @@ def generate_plan_from_quiz(quiz_data: dict) -> dict:
         banca = quiz_data.get('banca_sigla') or quiz_data.get('banca_name')
         lines.append(f'Banca organizadora: {banca}')
     if quiz_data.get('description'):
-        lines.append(f'Descricao: {quiz_data["description"]}')
+        lines.append(f'Descrição: {quiz_data["description"]}')
     disciplines = quiz_data.get('discipline_names', [])
     if disciplines:
         lines.append(f'Disciplinas cobradas no simulado: {", ".join(disciplines)}')
@@ -304,5 +304,5 @@ def generate_plan_from_quiz(quiz_data: dict) -> dict:
     raw = _call_deepseek(messages, temperature=0.2)
     result = _parse_json(raw)
     if not isinstance(result, dict) or 'disciplines' not in result:
-        raise ValueError('Resposta inesperada do agente de geracao de plano')
+        raise ValueError('Resposta inesperada do agente de geração de plano')
     return finalizar_plano(result)

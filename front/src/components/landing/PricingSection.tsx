@@ -72,7 +72,7 @@ export function PricingSection({ onOpenRegister }: { onOpenRegister: () => void 
             <Sparkles className="h-3.5 w-3.5" />Planos e preços
           </Badge>
           <h2 className="text-4xl lg:text-5xl font-black tracking-tight mb-4">
-            Comece gratis,{' '}
+            Comece grátis,{' '}
             <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
               assine quando quiser
             </span>
@@ -104,7 +104,7 @@ export function PricingSection({ onOpenRegister }: { onOpenRegister: () => void 
               <span className="text-muted-foreground text-sm mb-1">/sempre</span>
             </div>
             <p className="text-xs text-green-600 font-medium mb-6">
-              Sem cartao de credito. Gratuito para sempre.
+              Sem cartão de crédito. Gratuito para sempre.
             </p>
 
             <ul className="space-y-2.5 flex-1 mb-7">
@@ -121,7 +121,7 @@ export function PricingSection({ onOpenRegister }: { onOpenRegister: () => void 
               variant="outline"
               className="w-full gap-2"
             >
-              Comecar gratis agora
+              Começar grátis agora
               <ArrowRight className="h-4 w-4" />
             </Button>
           </div>

@@ -112,7 +112,7 @@ describe('useAuth', () => {
       .mockResolvedValueOnce({
         ok: false,
         status: 400,
-        json: () => Promise.resolve({ detail: 'Email ou senha incorretos.' }),
+        json: () => Promise.resolve({ detail: 'E-mail ou senha incorretos.' }),
       });
 
     const { result } = renderHook(() => useAuth(), { wrapper });
@@ -121,7 +121,7 @@ describe('useAuth', () => {
     await act(async () => {
       const res = await result.current.signIn('wrong@test.com', 'bad');
       expect(res.error).not.toBeNull();
-      expect(res.error?.message).toContain('Email ou senha');
+      expect(res.error?.message).toContain('E-mail ou senha');
     });
   });
 

@@ -25,7 +25,7 @@ export function HmlBanner() {
         pointerEvents: 'none',
       }}
     >
-      AMBIENTE DE HOMOLOGACAO — dados nao refletem producao
+      AMBIENTE DE HOMOLOGAÇÃO — dados não refletem produção
     </div>
   );
 }

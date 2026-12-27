@@ -116,7 +116,7 @@ class UserPerformanceView(APIView):
 def _build_performance_summary(quiz_dict, participations):
     lines = [
         f'Simulado: {quiz_dict["title"]}',
-        f'Total de questoes: {quiz_dict["question_count"]}',
+        f'Total de questões: {quiz_dict["question_count"]}',
     ]
     if quiz_dict.get('nature_name'):
         lines.append(f'Tipo/Natureza: {quiz_dict["nature_name"]}')
@@ -128,7 +128,7 @@ def _build_performance_summary(quiz_dict, participations):
         )
         lines.append(f'Disciplinas: {disc_str}')
 
-    lines.append(f'\nTotal de tentativas concluidas: {len(participations)}')
+    lines.append(f'\nTotal de tentativas concluídas: {len(participations)}')
 
     disc_stats: dict = {}
     question_stats: dict = {}
@@ -174,7 +174,7 @@ def _build_performance_summary(quiz_dict, participations):
         if q['attempts'] > 1 and q['correct'] == 0
     ]
     if always_wrong:
-        lines.append('\nQuestoes sempre erradas (nunca acertou em multiplas tentativas):')
+        lines.append('\nQuestões sempre erradas (nunca acertou em múltiplas tentativas):')
         for q in always_wrong[:5]:
             lines.append(f'  - [{q["discipline"]}] {q["text"]}...')
 
@@ -183,7 +183,7 @@ def _build_performance_summary(quiz_dict, participations):
         if q['attempts'] > 1 and 0 < q['correct'] < q['attempts']
     ]
     if improved:
-        lines.append('\nQuestoes com evolucao (acertou em tentativas recentes):')
+        lines.append('\nQuestões com evolução (acertou em tentativas recentes):')
         for q in improved[:3]:
             lines.append(f'  - [{q["discipline"]}] {q["text"]}...')
 
@@ -211,7 +211,7 @@ class FeedbackChatView(APIView):
                 .get(pk=quiz_id)
             )
         except Quiz.DoesNotExist:
-            return Response({'detail': 'Simulado nao encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'detail': 'Simulado não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 
         participations = (
             Participation.objects
@@ -225,7 +225,7 @@ class FeedbackChatView(APIView):
                 {
                     'detail': (
                         'Realize pelo menos uma tentativa para receber '
-                        'uma analise personalizada de desempenho.'
+                        'uma análise personalizada de desempenho.'
                     )
                 },
                 status=status.HTTP_403_FORBIDDEN,
@@ -278,32 +278,32 @@ class FeedbackChatView(APIView):
         summary = _build_performance_summary(quiz_dict, parts_list)
 
         system_prompt = (
-            'Voce e um coach e professor especialista em preparacao para concursos publicos, '
-            'com anos de experiencia acompanhando candidatos em suas trajetorias de aprovacao.\n\n'
+            'Você é um coach e professor especialista em preparação para concursos públicos, '
+            'com anos de experiência acompanhando candidatos em suas trajetórias de aprovação.\n\n'
             'Analise os dados como um professor experiente que genuinamente quer ajudar o candidato a evoluir: '
-            'seja amigavel, motivador, profissional e educacional.\n\n'
+            'seja amigável, motivador, profissional e educacional.\n\n'
             'TOM E ESTILO:\n'
-            '- Reconheca o esforco e celebre os avancoes, mesmo que pequenos\n'
-            '- Em vez de "seu desempenho esta abaixo", diga "ha uma otima oportunidade de evolucao aqui"\n'
+            '- Reconheça o esforço e celebre os avanços, mesmo que pequenos\n'
+            '- Em vez de "seu desempenho está abaixo", diga "há uma ótima oportunidade de evolução aqui"\n'
             '- Use os dados reais mas enquadre sempre de forma construtiva e humana\n'
-            '- Cada recomendacao deve responder: qual e o proximo passo mais importante?\n'
-            '- Transmita confianca de que a aprovacao e alcancavel com o esforco certo\n\n'
-            'ESTRUTURA OBRIGATORIA (use exatamente estas secoes, nesta ordem):\n'
-            '## Diagnostico Geral\n'
+            '- Cada recomendação deve responder: qual é o próximo passo mais importante?\n'
+            '- Transmita confiança de que a aprovação é alcançável com o esforço certo\n\n'
+            'ESTRUTURA OBRIGATÓRIA (use exatamente estas seções, nesta ordem):\n'
+            '## Diagnóstico Geral\n'
             '## Pontos Fortes\n'
-            '## Pontos Criticos\n'
+            '## Pontos Críticos\n'
             '## O que Estudar Agora\n'
-            '## Plano de Acao\n\n'
-            'REGRAS TECNICAS:\n'
-            '- Use os dados reais fornecidos: percentuais, disciplinas, evolucao entre tentativas\n'
-            '- Seja especifico: cite disciplinas e percentuais concretos\n'
-            '- Use **negrito** para destacar dados numericos importantes\n'
-            '- Maximo de 5 bullets por secao para manter clareza\n'
-            '- Linguagem clara e acessivel\n'
-            '- O Plano de Acao segue o ciclo de estudos: nada de cronograma por dia da semana; '
-            'use estudo reverso nas disciplinas abaixo de 75%, revisoes em 24 h, 7 dias e 30 dias '
+            '## Plano de Ação\n\n'
+            'REGRAS TÉCNICAS:\n'
+            '- Use os dados reais fornecidos: percentuais, disciplinas, evolução entre tentativas\n'
+            '- Seja específico: cite disciplinas e percentuais concretos\n'
+            '- Use **negrito** para destacar dados numéricos importantes\n'
+            '- Máximo de 5 bullets por seção para manter clareza\n'
+            '- Linguagem clara e acessível\n'
+            '- O Plano de Ação segue o ciclo de estudos: nada de cronograma por dia da semana; '
+            'use estudo reverso nas disciplinas abaixo de 75%, revisões em 24 h, 7 dias e 30 dias '
             'e pratique sempre em simulados no NexusIA\n'
-            '- Nao use emoji, nao assine o texto e nao comente o tempo de prova\n\n'
+            '- Não use emoji, não assine o texto e não comente o tempo de prova\n\n'
             f'DADOS DO CANDIDATO:\n{summary}'
         )
 

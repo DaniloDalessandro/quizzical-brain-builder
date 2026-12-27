@@ -76,7 +76,7 @@ function EmailPreview({ template, loading, onFullscreen }: {
           <Eye className="h-10 w-10 opacity-30" />
         </div>
         <p className="text-sm font-medium">Selecione um template</p>
-        <p className="text-xs text-center max-w-[200px]">Clique em um template à esquerda para visualizar o email renderizado</p>
+        <p className="text-xs text-center max-w-[200px]">Clique em um template à esquerda para visualizar o e-mail renderizado</p>
       </div>
     );
   }

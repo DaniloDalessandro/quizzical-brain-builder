@@ -46,7 +46,7 @@ def test_valores_invalidos_viram_zero():
 def test_prompt_pede_ciclo_e_simulados_no_nexus():
     assert 'CICLO DE ESTUDOS' in PLAN_SYSTEM
     assert 'simulados no NexusIA' in PLAN_SYSTEM
-    assert 'Nao invente' in PLAN_SYSTEM
+    assert 'Não invente' in PLAN_SYSTEM
 
 
 def test_horas_semanais_arredondadas_para_meia_hora():
@@ -80,4 +80,4 @@ def test_prompt_usa_nexusia_e_proibe_mapas_mentais():
 
 
 def test_prompt_nao_pede_horas_na_estrategia():
-    assert 'nao escreva horas por dia' in PLAN_SYSTEM
+    assert 'não escreva horas por dia' in PLAN_SYSTEM

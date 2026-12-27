@@ -124,7 +124,7 @@ class SendManualMessageSerializer(serializers.Serializer):
                 str(pk) for pk in WhatsAppMedia.objects.filter(pk__in=images.values()).values_list("pk", flat=True)
             )
             if set(images.values()) - found:
-                raise serializers.ValidationError("Imagem anexada nao encontrada. Anexe de novo.")
+                raise serializers.ValidationError("Imagem anexada não encontrada. Anexe de novo.")
         attrs["images"] = images
 
         send_to_all = attrs.get("send_to_all", False)
@@ -132,7 +132,7 @@ class SendManualMessageSerializer(serializers.Serializer):
 
         if not send_to_all and not user_ids:
             raise serializers.ValidationError(
-                "Informe ao menos um destinatario ou use send_to_all=true."
+                "Informe ao menos um destinatário ou use send_to_all=true."
             )
 
         if not send_to_all and user_ids:
@@ -140,6 +140,6 @@ class SendManualMessageSerializer(serializers.Serializer):
             User = get_user_model()
             found = User.objects.filter(pk__in=[str(uid) for uid in user_ids]).count()
             if found == 0:
-                raise serializers.ValidationError("Nenhum usuario valido encontrado.")
+                raise serializers.ValidationError("Nenhum usuário válido encontrado.")
 
         return attrs
