@@ -60,5 +60,5 @@ class EmailTestView(APIView):
         ok, err = send_html_email(subject, text, html, [to])
 
         if ok:
-            return Response({"detail": f"Email '{template}' enviado para {to}."})
+            return Response({"detail": f"E-mail '{template}' enviado para {to}."})
         return Response({"detail": f"Falha SMTP: {err}"}, status=500)

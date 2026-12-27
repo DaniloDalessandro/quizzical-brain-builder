@@ -50,8 +50,8 @@ export function EmailSendPanel() {
   const handleSend = async () => {
     if (sending) return;
     if (!selected.length) { toast.error('Selecione pelo menos um destinatário'); return; }
-    if (!subject) { toast.error('Informe o título do email'); return; }
-    if (!body.trim()) { toast.error('Escreva o corpo do email'); return; }
+    if (!subject) { toast.error('Informe o título do e-mail'); return; }
+    if (!body.trim()) { toast.error('Escreva o corpo do e-mail'); return; }
 
     setSending(true);
     try {
@@ -67,10 +67,10 @@ export function EmailSendPanel() {
         }),
       });
       if (!response.ok) throw new Error();
-      toast.success(`Email enviado para ${selected.length} destinatário${selected.length > 1 ? 's' : ''}!`);
+      toast.success(`E-mail enviado para ${selected.length} destinatário${selected.length > 1 ? 's' : ''}!`);
       setSelected([]);
     } catch {
-      toast.error('Erro ao enviar email');
+      toast.error('Erro ao enviar e-mail');
     } finally {
       setSending(false);
     }
@@ -93,7 +93,7 @@ export function EmailSendPanel() {
           <Label htmlFor="email-title" className="text-xs text-muted-foreground">Título</Label>
           <Input
             id="email-title"
-            placeholder="Título do email"
+            placeholder="Título do e-mail"
             maxLength={255}
             value={title}
             onChange={event => setTitle(event.target.value)}
@@ -115,11 +115,11 @@ export function EmailSendPanel() {
           </div>
         )}
 
-        <Label htmlFor="email-body" className="sr-only">Corpo do email</Label>
+        <Label htmlFor="email-body" className="sr-only">Corpo do e-mail</Label>
         <Textarea
           id="email-body"
           className="flex-1 min-h-[280px] w-full resize-none rounded-none border-0 p-5 text-sm leading-relaxed focus-visible:ring-0 focus-visible:ring-offset-0"
-          placeholder="Escreva seu email aqui..."
+          placeholder="Escreva seu e-mail aqui..."
           value={body}
           onChange={event => setBody(event.target.value)}
           disabled={sending}
@@ -129,23 +129,23 @@ export function EmailSendPanel() {
           <p className="text-xs text-muted-foreground">{body.length} caracteres</p>
           <Button onClick={handleSend} disabled={sending || !selected.length || !subject || !body.trim()} className="gap-2">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {sending ? 'Enviando...' : 'Enviar email'}
+            {sending ? 'Enviando...' : 'Enviar e-mail'}
           </Button>
         </div>
       </div>
 
-      <aside className="w-full lg:w-[320px] shrink-0 min-h-[300px] lg:min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden" aria-label="Pré-visualização do email">
+      <aside className="w-full lg:w-[320px] shrink-0 min-h-[300px] lg:min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden" aria-label="Pré-visualização do e-mail">
         <div className="p-3 border-b bg-muted/30 space-y-3 shrink-0">
           <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Eye className="h-3.5 w-3.5" />Pré-visualização</p>
           <div className="text-xs space-y-1.5">
             <p className="truncate"><span className="text-muted-foreground">Para: </span>{selected.length ? selected.map(user => user.email).join(', ') : 'Nenhum selecionado'}</p>
-            <p className="truncate"><span className="text-muted-foreground">Assunto: </span>{subject || 'Título do email'}</p>
+            <p className="truncate"><span className="text-muted-foreground">Assunto: </span>{subject || 'Título do e-mail'}</p>
           </div>
         </div>
         {body.trim() ? (
           <iframe srcDoc={previewHtml} title="Preview do comunicado" className="w-full flex-1 min-h-[240px] border-0 bg-white" sandbox="" />
         ) : (
-          <div className="flex-1 min-h-[240px] flex items-center justify-center p-6 text-center text-xs text-muted-foreground">O corpo do email aparecerá aqui conforme você digita.</div>
+          <div className="flex-1 min-h-[240px] flex items-center justify-center p-6 text-center text-xs text-muted-foreground">O corpo do e-mail aparecerá aqui conforme você digita.</div>
         )}
       </aside>
 

@@ -150,16 +150,16 @@ def montar_dados(quiz, participacoes: list) -> dict:
     }
 
 
-PROMPT_IA = """Voce analisa o resultado de um simulado de concurso publico para o relatorio em PDF do NexusIA.
-Responda APENAS um JSON valido, sem markdown:
+PROMPT_IA = """Você analisa o resultado de um simulado de concurso público para o relatório em PDF do NexusIA.
+Responda APENAS um JSON válido, sem markdown:
 {"diagnostico": "3 a 4 frases", "pontos_fortes": ["..."], "pontos_criticos": ["..."], "topicos": [{"n": 1, "topico": "..."}]}
 
 Regras:
-- "topicos": para CADA questao errada (campo n), o topico do edital que ela cobra, deduzido pelo enunciado, em 2 a 6 palavras (ex.: "Regra de tres", "Crase", "Atos administrativos"). Questoes do mesmo assunto recebem exatamente o mesmo nome de topico.
-- pontos_fortes e pontos_criticos: no maximo 3 itens cada, frases curtas e concretas, usando so os numeros dos dados.
-- Nao invente numeros nem estatisticas. Nao comente o tempo de prova. Nao use emoji. Nao assine o texto.
-- Toda pratica de questoes e feita em simulados no NexusIA; nunca sugira cronograma por dia da semana.
-- Tom de professor: direto, construtivo, em portugues do Brasil."""
+- "topicos": para CADA questão errada (campo n), o tópico do edital que ela cobra, deduzido pelo enunciado, em 2 a 6 palavras (ex.: "Regra de três", "Crase", "Atos administrativos"). Questões do mesmo assunto recebem exatamente o mesmo nome de tópico.
+- pontos_fortes e pontos_criticos: no máximo 3 itens cada, frases curtas e concretas, usando só os números dos dados.
+- Não invente números nem estatísticas. Não comente o tempo de prova. Não use emoji. Não assine o texto.
+- Toda prática de questões é feita em simulados no NexusIA; nunca sugira cronograma por dia da semana.
+- Tom de professor: direto, construtivo, em português do Brasil."""
 
 
 def _chamar_ia(dados: dict) -> dict | None:

@@ -564,7 +564,7 @@ export function CreateQuizWithAiDialog({
     // Usar dados pre-buscados se disponiveis
     if (prefetchedCotasRef.current) {
       const data = prefetchedCotasRef.current;
-      setCotas(data.cotas ?? ['Ampla Concorrencia']);
+      setCotas(data.cotas ?? ['Ampla Concorrência']);
       setVagasPorCota(data.vagas_por_cota ?? {});
       setSelectedCota(null);
       setStep('cotas');
@@ -581,14 +581,14 @@ export function CreateQuizWithAiDialog({
       });
       if (res.ok) {
         const data = await res.json();
-        setCotas(data.cotas ?? ['Ampla Concorrencia']);
+        setCotas(data.cotas ?? ['Ampla Concorrência']);
         setVagasPorCota(data.vagas_por_cota ?? {});
       } else {
-        setCotas(['Ampla Concorrencia']);
+        setCotas(['Ampla Concorrência']);
         setVagasPorCota({});
       }
     } catch {
-      setCotas(['Ampla Concorrencia']);
+      setCotas(['Ampla Concorrência']);
       setVagasPorCota({});
     } finally {
       setLoadingCotas(false);

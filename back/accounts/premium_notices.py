@@ -392,7 +392,7 @@ def send_expired_notices(now=None) -> int:
             )
             enviado = bool(getattr(resultado, 'success', False))
             if not enviado:
-                notice.email_error = getattr(resultado, 'error', '') or 'automacao nao enviou'
+                notice.email_error = getattr(resultado, 'error', '') or 'automação não enviou'
         except Exception as exc:
             notice.email_error = str(exc)
             logger.warning('E-mail de Premium expirado falhou para user=%s: %s', user.pk, exc)

@@ -179,7 +179,7 @@ export function RecipientsDialog({ channel = 'whatsapp', open, onOpenChange, sel
             <Users className="h-5 w-5" />Selecionar destinatários
           </DialogTitle>
           <DialogDescription>
-            {channel === 'email' ? 'Usuários com email cadastrado.' : 'Usuários com WhatsApp cadastrado.'} Filtre por tipo, marque todos de uma vez ou escolha um por um.
+            {channel === 'email' ? 'Usuários com e-mail cadastrado.' : 'Usuários com WhatsApp cadastrado.'} Filtre por tipo, marque todos de uma vez ou escolha um por um.
           </DialogDescription>
         </DialogHeader>
 

@@ -64,7 +64,7 @@ const PARTICIPANT_SECTIONS: Section[] = [
       { title: 'Preencha as informações', desc: 'Defina título, descrição, natureza, datas de início/fim, tempo limite e modo de pontuação.' },
       { title: 'Adicione disciplinas e questões', desc: 'Selecione as disciplinas e defina quantas questões de cada. O sistema sorteia automaticamente do banco ativo.' },
       { title: 'Configure visibilidade', desc: 'Defina se o simulado é público (qualquer um pode incorporar) ou privado (somente convidados).' },
-      { title: 'Gerencie pelo menu do card (⋮)', desc: 'Após criar, use o menu hamburguer do card para: editar, publicar/despublicar, arquivar ou excluir o simulado.' },
+      { title: 'Gerencie pelo menu do card (⋮)', desc: 'Após criar, use o menu hambúrguer do card para: editar, publicar/despublicar, arquivar ou excluir o simulado.' },
       { title: 'Publique quando estiver pronto', desc: 'Mude o status para "Publicado" para que os participantes possam acessar e responder.' },
     ],
   },

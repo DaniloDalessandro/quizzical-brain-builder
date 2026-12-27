@@ -31,7 +31,7 @@ class EvolutionConfigViewSet(viewsets.ModelViewSet):
         client = get_client()
         if not client:
             return Response(
-                {"ok": False, "error": "Nenhuma configuracao ativa encontrada."},
+                {"ok": False, "error": "Nenhuma configuração ativa encontrada."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         result = client.health_check()
@@ -63,7 +63,7 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
         """Duplica um template."""
         original = self.get_object()
         clone = WhatsAppTemplate.objects.create(
-            name=f"Copia de {original.name}",
+            name=f"Cópia de {original.name}",
             category=original.category,
             content=original.content,
             is_favorite=False,
@@ -163,7 +163,7 @@ class SendManualMessageView(APIView):
 
         if not user_ids:
             return Response(
-                {"ok": False, "error": "Nenhum usuario com WhatsApp cadastrado encontrado."},
+                {"ok": False, "error": "Nenhum usuário com WhatsApp cadastrado encontrado."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -266,7 +266,7 @@ class WhatsAppMediaUploadView(APIView):
             return Response({"error": "Envie a imagem no campo 'file'."}, status=400)
         content_type = (upload.content_type or "").lower()
         if content_type not in WhatsAppMedia.ALLOWED_TYPES:
-            return Response({"error": "Formato nao suportado. Use JPG, PNG, WEBP ou GIF."}, status=400)
+            return Response({"error": "Formato não suportado. Use JPG, PNG, WEBP ou GIF."}, status=400)
         if upload.size > WhatsAppMedia.MAX_SIZE:
             return Response({"error": "Imagem maior que 5 MB."}, status=400)
 

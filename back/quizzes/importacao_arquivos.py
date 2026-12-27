@@ -123,7 +123,7 @@ def _celula_xlsx(celula):
     if isinstance(valor, (datetime, date, time)):
         return '', 'o Excel transformou o valor em data; formate a célula como texto'
     if isinstance(valor, bool):
-        return ('SIM' if valor else 'NAO'), None
+        return ('SIM' if valor else 'NÃO'), None
     if isinstance(valor, float):
         return (str(int(valor)) if valor.is_integer() else repr(valor)), None
     return str(valor), None
@@ -257,7 +257,7 @@ def _linha_json(numero: int, questao) -> LinhaArquivo:
     valores['ano'] = ler('ano', questao.get('ano'))
 
     ativo = questao.get('ativo')
-    valores['ativo'] = ('SIM' if ativo else 'NAO') if isinstance(ativo, bool) else ler('ativo', ativo)
+    valores['ativo'] = ('SIM' if ativo else 'NÃO') if isinstance(ativo, bool) else ler('ativo', ativo)
 
     for campo in ('tags', 'alternativas'):
         lista = questao.get(campo)
@@ -309,7 +309,7 @@ def modelo_xlsx() -> bytes:
         alternativas = q['alternativas'] + [''] * (len(LETRAS) - len(q['alternativas']))
         folha.append([
             q['enunciado'], q['formato'], q['tipo'], q['disciplina'], q['banca'], q['concurso'], q['ano'],
-            '; '.join(q['tags']), *alternativas, q['correta'], 'SIM' if q['ativo'] else 'NAO',
+            '; '.join(q['tags']), *alternativas, q['correta'], 'SIM' if q['ativo'] else 'NÃO',
         ])
     larguras = {'enunciado': 60, 'formato': 20, 'disciplina': 26, 'tags': 30}
     for indice, coluna in enumerate(COLUNAS, start=1):
@@ -327,7 +327,7 @@ def modelo_xlsx() -> bytes:
     folha.freeze_panes = 'A2'
     ultima = max_questoes() + 1
     for coluna, opcoes in (
-        ('formato', 'Múltipla Escolha,Verdadeiro / Falso'), ('correta', 'A,B,C,D,E'), ('ativo', 'SIM,NAO'),
+        ('formato', 'Múltipla Escolha,Verdadeiro / Falso'), ('correta', 'A,B,C,D,E'), ('ativo', 'SIM,NÃO'),
     ):
         letra = get_column_letter(COLUNAS.index(coluna) + 1)
         lista = DataValidation(type='list', formula1=f'"{opcoes}"', allow_blank=True)

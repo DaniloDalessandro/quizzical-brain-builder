@@ -199,7 +199,7 @@ def analyze_edital_with_team(edital_text: str) -> dict:
     team = build_analysis_team()
     prompt = (
         f'Analise o edital de concurso público abaixo e extraia:\n'
-        f'1. Estrutura completa da prova (disciplinas, cargo, banca, orgão)\n'
+        f'1. Estrutura completa da prova (disciplinas, cargo, banca, órgão)\n'
         f'2. Todos os cargos disponíveis\n'
         f'3. Cronograma completo com todas as datas\n\n'
         f'EDITAL:\n{edital_text[:50_000]}'

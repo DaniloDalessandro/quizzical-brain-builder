@@ -591,7 +591,7 @@ export function UsersManagement() {
       if (!res.ok) throw new Error(await readError(res, 'Erro ao resetar senha.'));
 
       toast.success('Senha resetada', {
-        description: `Uma nova senha aleatoria foi enviada para ${targetUser.email}.`,
+        description: `Uma nova senha aleatória foi enviada para ${targetUser.email}.`,
       });
     } catch (err: any) {
       console.error('Erro ao resetar senha:', err);
@@ -722,9 +722,9 @@ export function UsersManagement() {
               Alterar papel
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Confirme a alteracao do papel para{' '}
+              Confirme a alteração do papel para{' '}
               <strong>{roleAction?.role ? ROLE_LABELS[roleAction.role] : ''}</strong>{' '}
-              no usuario{' '}
+              no usuário{' '}
               <strong>{selectedUser ? getUserName(selectedUser) : ''}</strong>.
             </AlertDialogDescription>
           </AlertDialogHeader>

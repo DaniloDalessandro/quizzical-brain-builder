@@ -206,9 +206,9 @@ class EmailSendView(APIView):
                 from_name  = d.get("from_name")  or None,
             )
 
-        log_action(request, "send", "email", f"Email enviado para {d['to']}")
+        log_action(request, "send", "email", f"E-mail enviado para {d['to']}")
         if result.success:
-            return Response({"detail": "Email enviado com sucesso.", "message_id": result.message_id})
+            return Response({"detail": "E-mail enviado com sucesso.", "message_id": result.message_id})
         return Response({"detail": f"Falha no envio: {result.error}"}, status=500)
 
 
@@ -231,7 +231,7 @@ class EmailTestView(APIView):
 
         result = EmailService.send_template(d["template_slug"], to=d["to"], context=ctx)
         if result.success:
-            return Response({"detail": f"Email de teste enviado para {d['to']}."})
+            return Response({"detail": f"E-mail de teste enviado para {d['to']}."})
         return Response({"detail": f"Falha: {result.error}"}, status=500)
 
 
