@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { nomeSimulado } from '@/lib/nomeSimulado';
 
 interface DisciplineEntry {
   discipline_id: string;
@@ -39,6 +40,7 @@ export interface ParticipationQuizInfo {
   visibility?: 'public' | 'private';
   creator_name?: string | null;
   cargo?: string | null;
+  orgao?: string | null;
 }
 
 interface ParticipationConfirmDialogProps {
@@ -92,7 +94,7 @@ export default function ParticipationConfirmDialog({
               {quiz.visibility === 'private' ? 'Privado' : 'Público'}
             </Badge>
           </div>
-          <DialogTitle className="text-2xl leading-tight">{quiz.title}</DialogTitle>
+          <DialogTitle className="text-2xl leading-tight">{nomeSimulado(quiz)}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed">
             {quiz.description || 'Sem descrição cadastrada.'}
           </DialogDescription>

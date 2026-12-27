@@ -22,6 +22,7 @@ import { GenerateStudyPlanDialog, type QuizData } from '@/components/study-plan/
 import { downloadSimuladoPDF } from '@/components/quiz/SimuladoPDF';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { nomeSimulado } from '@/lib/nomeSimulado';
 
 /* ── Types ────────────────────────────────────────────────────────────────── */
 
@@ -90,13 +91,6 @@ export function isActive(q: MyQuiz) {
 
 /* ── MyQuizCard ───────────────────────────────────────────────────────────── */
 
-function cleanTitle(title: string) {
-  return title
-    .replace(/\s*[-–-]?\s*Edital\b.*?[\d]+\/[\d]+.*/i, '')
-    .replace(/\s*[-–-]+\s*$/, '')
-    .trim();
-}
-
 const TIPO_COLORS: Record<string, string> = {
   'ENEM':                   'bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-950/30 dark:text-yellow-400 dark:border-yellow-800/40',
   'Concurso Público':       'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800/40',
@@ -124,7 +118,7 @@ export function MyQuizCard({ quiz, actions, existingPlanId }: { quiz: MyQuiz; ac
   const published = quiz.status === 'published';
   const isOwner   = quiz.origin === 'mine';
   const canEnd    = isOwner && published && (quiz.is_indeterminate || !quiz.end_date || active);
-  const displayTitle = cleanTitle(quiz.title);
+  const displayTitle = nomeSimulado(quiz);
   const [inviteOpen,     setInviteOpen]     = useState(false);
   const [shareOpen,      setShareOpen]      = useState(false);
   const [studyPlanOpen,  setStudyPlanOpen]  = useState(false);
@@ -169,7 +163,7 @@ export function MyQuizCard({ quiz, actions, existingPlanId }: { quiz: MyQuiz; ac
       {/* ── Header: origem + título + cargo | status + menu ── */}
       <CardHeader className="flex flex-row items-start gap-2 px-4 pt-4 pb-3 space-y-0">
         <div className="flex-1 min-w-0 space-y-1">
-          <h3 className="font-bold text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+          <h3 title={quiz.title} className="font-bold text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors">
             {displayTitle}
           </h3>
           {quiz.cargo && (

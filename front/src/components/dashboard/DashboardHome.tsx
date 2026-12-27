@@ -22,6 +22,7 @@ import { SystemActionsTable } from '@/components/dashboard/SystemActionsTable';
 import { cn } from '@/lib/utils';
 
 import { API } from '@/lib/api';
+import { nomeSimulado } from '@/lib/nomeSimulado';
 
 interface DisciplineEntry {
   discipline_id: string;
@@ -46,6 +47,7 @@ interface Quiz {
   creator_name: string;
   disciplines: DisciplineEntry[];
   cargo: string;
+  orgao?: string | null;
 }
 
 function fmt(d: string | null) {
@@ -74,7 +76,7 @@ function QuizCard({ quiz }: { quiz: Quiz }) {
               </div>
             )}
             <CardTitle className="text-sm font-bold line-clamp-2 leading-snug group-hover:text-primary transition-colors">
-              {quiz.title}
+              {nomeSimulado(quiz)}
             </CardTitle>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
@@ -122,7 +124,7 @@ function QuizListRow({ quiz }: { quiz: Quiz }) {
   return (
     <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_100px_100px_60px_100px] items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors group">
       <div className="min-w-0">
-        <p className="font-medium text-sm truncate group-hover:text-primary transition-colors">{quiz.title}</p>
+        <p className="font-medium text-sm truncate group-hover:text-primary transition-colors">{nomeSimulado(quiz)}</p>
         <div className="flex items-center gap-2 mt-0.5">
           {quiz.nature_name && (
             <span className="text-[11px] text-muted-foreground">{quiz.nature_name}</span>
