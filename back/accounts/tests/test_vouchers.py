@@ -73,6 +73,26 @@ class TestAdminGerencia:
         status = {v["code"]: v["status"] for v in c.get(LIST_URL).json()}
         assert status == {a: "active", b: "used", d: "revoked"}
 
+    def test_lista_mostra_quem_usou_o_voucher(self, admin, free_user):
+        c, _ = admin
+        livre, usado = (v["code"] for v in _gerar(c, quantity=2))
+        fc, user = free_user
+        user.profile.first_name, user.profile.last_name = "Maria", "Silva"
+        user.profile.save()
+        fc.post(REDEEM_URL, {"code": usado}, format="json")
+
+        por_codigo = {v["code"]: v for v in c.get(LIST_URL).json()}
+        assert por_codigo[usado]["used_by_name"].upper() == "MARIA SILVA"
+        assert por_codigo[usado]["used_by_email"] == user.email
+        assert por_codigo[usado]["used_at"] and por_codigo[usado]["premium_active"] is True
+        assert por_codigo[livre]["used_by_name"] is None
+        assert por_codigo[livre]["premium_active"] is False
+
+        # Premium vencido: o voucher continua "usado", mas o acesso já acabou.
+        Subscription.objects.filter(user=user).update(ends_at=timezone.now() - timedelta(days=1))
+        vencido = next(v for v in c.get(LIST_URL).json() if v["code"] == usado)
+        assert vencido["status"] == "used" and vencido["premium_active"] is False
+
     def test_edita_so_voucher_ativo(self, admin, free_user):
         c, _ = admin
         ativo, usado = (v["id"] for v in _gerar(c, quantity=2))

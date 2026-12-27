@@ -39,9 +39,11 @@ class VoucherSerializer(serializers.ModelSerializer):
     status          = serializers.CharField(read_only=True)
     status_display  = serializers.SerializerMethodField()
     duration_display = serializers.CharField(source='get_duration_months_display', read_only=True)
+    used_by_name    = serializers.SerializerMethodField()
     used_by_email   = serializers.SerializerMethodField()
     revoked_by_name = serializers.SerializerMethodField()
     premium_ends_at = serializers.SerializerMethodField()
+    premium_active  = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     updated_by_name = serializers.SerializerMethodField()
 
@@ -50,13 +52,16 @@ class VoucherSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'code', 'duration_months', 'duration_display', 'note',
             'status', 'status_display',
-            'used_by_email', 'used_at', 'premium_ends_at',
+            'used_by_name', 'used_by_email', 'used_at', 'premium_ends_at', 'premium_active',
             'revoked_at', 'revoked_by_name',
             'created_at', 'updated_at', 'created_by_name', 'updated_by_name',
         ]
 
     def get_status_display(self, obj):
         return dict(Voucher.STATUS_CHOICES)[obj.status]
+
+    def get_used_by_name(self, obj):
+        return _user_label(obj.used_by)
 
     def get_used_by_email(self, obj):
         return obj.used_by.email if obj.used_by else None
@@ -66,6 +71,9 @@ class VoucherSerializer(serializers.ModelSerializer):
 
     def get_premium_ends_at(self, obj):
         return obj.subscription.ends_at if obj.subscription else None
+
+    def get_premium_active(self, obj):
+        return bool(obj.subscription and obj.subscription.is_active)
 
     def get_created_by_name(self, obj):
         return _user_label(obj.created_by)
@@ -87,7 +95,7 @@ class VoucherUpdateSerializer(serializers.Serializer):
 
 def _queryset():
     return Voucher.objects.select_related(
-        'used_by', 'subscription', 'revoked_by',
+        'used_by__profile', 'subscription', 'revoked_by__profile',
         'created_by__profile', 'updated_by__profile',
     )
 

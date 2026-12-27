@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { CatalogSheet } from '@/components/admin/CatalogSheet';
+import { VoucherDetailsDialog } from '@/components/vouchers/VoucherDetailsDialog';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -25,7 +26,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Ban, Copy, Loader2, Pencil, Plus, SlidersHorizontal, Ticket } from 'lucide-react';
+import { Ban, Copy, Eye, Loader2, Pencil, Plus, SlidersHorizontal, Ticket } from 'lucide-react';
 
 type VoucherStatus = 'active' | 'used' | 'revoked';
 
@@ -37,9 +38,11 @@ interface VoucherItem {
   note: string;
   status: VoucherStatus;
   status_display: string;
+  used_by_name: string | null;
   used_by_email: string | null;
   used_at: string | null;
   premium_ends_at: string | null;
+  premium_active: boolean;
   revoked_at: string | null;
   revoked_by_name: string | null;
   created_at: string;
@@ -87,6 +90,9 @@ export default function VouchersPage() {
   const [formQuantity, setFormQuantity] = useState('1');
   const [formNote,     setFormNote]     = useState('');
   const [saving,       setSaving]       = useState(false);
+
+  // Detalhes (quem usou)
+  const [detailsTarget, setDetailsTarget] = useState<VoucherItem | null>(null);
 
   // Revogar
   const [revokeTarget, setRevokeTarget] = useState<VoucherItem | null>(null);
@@ -296,6 +302,12 @@ export default function VouchersPage() {
           <div className="flex items-center gap-0.5" onClick={e => e.stopPropagation()}>
             <Button
               size="icon" variant="ghost" className="h-7 w-7 hover:bg-primary/10 hover:text-primary"
+              onClick={() => setDetailsTarget(v)} title="Detalhes" aria-label={`Detalhes do voucher ${v.code}`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              size="icon" variant="ghost" className="h-7 w-7 hover:bg-primary/10 hover:text-primary"
               onClick={() => copyText(v.code, `Código ${v.code} copiado!`)} title="Copiar código"
             >
               <Copy className="h-3.5 w-3.5" />
@@ -455,6 +467,12 @@ export default function VouchersPage() {
             />
           </div>
         </CatalogSheet>
+
+        <VoucherDetailsDialog
+          voucher={detailsTarget}
+          statusClassName={detailsTarget ? STATUS_STYLE[detailsTarget.status] : ''}
+          onClose={() => setDetailsTarget(null)}
+        />
 
         {/* Revogar */}
         <AlertDialog open={!!revokeTarget} onOpenChange={v => !v && setRevokeTarget(null)}>
