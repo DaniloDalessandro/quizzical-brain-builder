@@ -44,7 +44,7 @@ class StudyPlan(models.Model):
 
 
 class StudyPlanDiscipline(models.Model):
-    PRIORITY_CHOICES = [(1, 'Alta'), (2, 'Media'), (3, 'Baixa')]
+    PRIORITY_CHOICES = [(1, 'Alta'), (2, 'Média'), (3, 'Baixa')]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     plan = models.ForeignKey(StudyPlan, on_delete=models.CASCADE, related_name='disciplines')

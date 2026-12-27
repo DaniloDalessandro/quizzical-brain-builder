@@ -173,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        return { error: new Error(err.detail || err.non_field_errors?.[0] || 'Email ou senha incorretos.') };
+        return { error: new Error(err.detail || err.non_field_errors?.[0] || 'E-mail ou senha incorretos.') };
       }
       const data = await res.json();
       resetTrialBannerDismissal(); // novo login: aviso do plano gratuito volta a aparecer uma vez

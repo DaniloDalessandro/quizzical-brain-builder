@@ -73,7 +73,7 @@ def _run_analyze(job_id: str):
         _job_upd(job_id, status='running', progress=30, message='Lendo o edital...')
         pdf_bytes = cache.get(_fkey(job_id))
         if not pdf_bytes:
-            _job_upd(job_id, status='error', error='Arquivo nao encontrado')
+            _job_upd(job_id, status='error', error='Arquivo não encontrado')
             return
 
         _job_upd(job_id, progress=60, message='Identificando cargos e vagas...')
@@ -83,7 +83,7 @@ def _run_analyze(job_id: str):
             job_id,
             status='done',
             progress=100,
-            message='Analise concluida',
+            message='Análise concluída',
             result=result,
         )
     except Exception as exc:
@@ -101,7 +101,7 @@ class AnalyzeEditalView(APIView):
         if not pdf:
             return Response({'error': 'Envie o campo "pdf" com o arquivo.'}, status=400)
         if not pdf.name.lower().endswith('.pdf'):
-            return Response({'error': 'Apenas arquivos PDF sao aceitos.'}, status=400)
+            return Response({'error': 'Apenas arquivos PDF são aceitos.'}, status=400)
 
         job_id = str(uuid.uuid4())
         pdf_bytes = pdf.read()
@@ -109,7 +109,7 @@ class AnalyzeEditalView(APIView):
         _job_set(job_id, {
             'status': 'pending',
             'progress': 0,
-            'message': 'Aguardando inicio...',
+            'message': 'Aguardando início...',
             'result': None,
             'error': None,
         })
@@ -126,7 +126,7 @@ class AnalyzeStatusView(APIView):
     def get(self, request, job_id):
         job = _job_get(job_id)
         if not job:
-            return Response({'error': 'Job nao encontrado ou expirado.'}, status=404)
+            return Response({'error': 'Job não encontrado ou expirado.'}, status=404)
         return Response(job)
 
 
@@ -138,11 +138,11 @@ def _run_generate(job_id: str, user_id: int, cargo: str, edital_name: str):
         _job_upd(job_id, status='running', progress=15, message='Preparando o agente...')
         pdf_bytes = cache.get(_fkey(job_id))
         if not pdf_bytes:
-            _job_upd(job_id, status='error', error='PDF nao encontrado no cache. Reinicie o processo.')
+            _job_upd(job_id, status='error', error='PDF não encontrado no cache. Reinicie o processo.')
             return
 
         _job_upd(job_id, progress=30, message='Lendo e interpretando o edital completo...')
-        _job_upd(job_id, progress=55, message='Expandindo disciplinas e conteudos...')
+        _job_upd(job_id, progress=55, message='Expandindo disciplinas e conteúdos...')
         plan_data = agent.generate_study_plan(pdf_bytes, cargo)
 
         _job_upd(job_id, progress=80, message='Salvando plano no banco de dados...')
@@ -206,14 +206,14 @@ class GeneratePlanView(APIView):
         cargo    = request.data.get('cargo', '').strip()
 
         if not job_id or not cargo:
-            return Response({'error': 'Campos "job_id" e "cargo" sao obrigatorios.'}, status=400)
+            return Response({'error': 'Campos "job_id" e "cargo" são obrigatórios.'}, status=400)
 
         # Verifica se o job de análise existe e está concluído
         analyze_job = _job_get(job_id)
         if not analyze_job:
-            return Response({'error': 'Job de analise nao encontrado. Faca o upload novamente.'}, status=404)
+            return Response({'error': 'Job de análise não encontrado. Faça o upload novamente.'}, status=404)
         if analyze_job.get('status') != 'done':
-            return Response({'error': 'A analise do edital ainda nao foi concluida.'}, status=400)
+            return Response({'error': 'A análise do edital ainda não foi concluída.'}, status=400)
 
         # PDF ainda está em cache da etapa de análise
         pdf_bytes = cache.get(_fkey(job_id))
@@ -229,12 +229,12 @@ class GeneratePlanView(APIView):
             _file_save(gen_job_id, pdf_bytes)
         else:
             # PDF expirado do cache — solicita novo upload
-            return Response({'error': 'Sessao expirada. Faca o upload do PDF novamente.'}, status=400)
+            return Response({'error': 'Sessão expirada. Faça o upload do PDF novamente.'}, status=400)
 
         _job_set(gen_job_id, {
             'status': 'pending',
             'progress': 0,
-            'message': 'Aguardando geracao...',
+            'message': 'Aguardando geração...',
             'plan_id': None,
             'error': None,
         })
@@ -255,7 +255,7 @@ class GenerateStatusView(APIView):
     def get(self, request, job_id):
         job = _job_get(job_id)
         if not job:
-            return Response({'error': 'Job nao encontrado ou expirado.'}, status=404)
+            return Response({'error': 'Job não encontrado ou expirado.'}, status=404)
         return Response(job)
 
 
@@ -265,7 +265,7 @@ def _run_generate_from_quiz(job_id: str, user_id: int, quiz_data: dict, source_q
     from . import agent
     try:
         _job_upd(job_id, status='running', progress=20, message='Analisando dados do simulado...')
-        _job_upd(job_id, progress=50, message='Expandindo disciplinas e conteudos...')
+        _job_upd(job_id, progress=50, message='Expandindo disciplinas e conteúdos...')
         plan_data = agent.generate_plan_from_quiz(quiz_data)
 
         _job_upd(job_id, progress=85, message='Salvando plano no banco de dados...')
@@ -338,7 +338,7 @@ class GenerateFromQuizView(APIView):
             'nature_name':      request.data.get('nature_name', ''),
         }
         if not quiz_data['cargo']:
-            return Response({'error': 'O simulado nao possui cargo cadastrado.'}, status=400)
+            return Response({'error': 'O simulado não possui cargo cadastrado.'}, status=400)
 
         # Impede planos duplicados para o mesmo simulado
         if quiz_id:
@@ -347,7 +347,7 @@ class GenerateFromQuizView(APIView):
             ).first()
             if existing:
                 return Response(
-                    {'error': 'Ja existe um plano de estudos para este simulado.', 'plan_id': str(existing.id)},
+                    {'error': 'Já existe um plano de estudos para este simulado.', 'plan_id': str(existing.id)},
                     status=409,
                 )
 
@@ -355,7 +355,7 @@ class GenerateFromQuizView(APIView):
         _job_set(job_id, {
             'status': 'pending',
             'progress': 0,
-            'message': 'Aguardando geracao...',
+            'message': 'Aguardando geração...',
             'plan_id': None,
             'error': None,
         })
@@ -376,7 +376,7 @@ class GenerateFromQuizStatusView(APIView):
     def get(self, request, job_id):
         job = _job_get(job_id)
         if not job:
-            return Response({'error': 'Job nao encontrado ou expirado.'}, status=404)
+            return Response({'error': 'Job não encontrado ou expirado.'}, status=404)
         return Response(job)
 
 
@@ -402,13 +402,13 @@ class StudyPlanDetailView(APIView):
     def get(self, request, pk):
         plan = self._get_plan(request, pk)
         if not plan:
-            return Response({'error': 'Plano nao encontrado.'}, status=404)
+            return Response({'error': 'Plano não encontrado.'}, status=404)
         return Response(StudyPlanDetailSerializer(plan).data)
 
     def delete(self, request, pk):
         plan = self._get_plan(request, pk)
         if not plan:
-            return Response({'error': 'Plano nao encontrado.'}, status=404)
+            return Response({'error': 'Plano não encontrado.'}, status=404)
         plan.is_active = False
         plan.save(update_fields=['is_active', 'updated_at'])
         return Response(status=204)
@@ -423,7 +423,7 @@ class ToggleTopicView(APIView):
                 pk=tid, discipline__plan__pk=pk, discipline__plan__user=request.user
             )
         except StudyPlanTopic.DoesNotExist:
-            return Response({'error': 'Topico nao encontrado.'}, status=404)
+            return Response({'error': 'Tópico não encontrado.'}, status=404)
 
         topic.is_done = not topic.is_done
         topic.toggled_at = timezone.now() if topic.is_done else None

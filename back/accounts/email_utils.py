@@ -91,14 +91,14 @@ def email_boas_vindas(nome: str, email: str) -> tuple[str, str, str]:
           <a class="btn" href="https://nexusimulator.com/login">Acessar minha conta →</a>
         </div>
         <div class="info-box">
-          <div class="info-row"><span class="info-label">Email</span><span class="info-value">{email}</span></div>
+          <div class="info-row"><span class="info-label">E-mail</span><span class="info-value">{email}</span></div>
           <div class="info-row"><span class="info-label">Plataforma</span><span class="info-value">nexusimulator.com</span></div>
           <div class="info-row"><span class="info-label">Suporte</span><span class="info-value">support@nexusimulator.com</span></div>
         </div>
         <p class="text">Com o NexusIA você pode:</p>
         <p class="text">✅ Fazer simulados gerados por IA<br>✅ Estudar com questões de bancas reais<br>✅ Acompanhar seu desempenho com rankings e gabarito</p>
         <hr class="divider" />
-        <p class="notice">Se você não criou uma conta no NexusIA, ignore este email.</p>
+        <p class="notice">Se você não criou uma conta no NexusIA, ignore este e-mail.</p>
     """
     return subject, text, _base_template("Bem-vindo ao NexusIA", "Sua conta foi criada com sucesso!", body)
 
@@ -118,7 +118,7 @@ def email_recuperacao_senha(nome: str, link: str) -> tuple[str, str, str]:
         <p class="text" style="font-size:13px;">Se o botão não funcionar, copie e cole o link abaixo no seu navegador:</p>
         <p style="font-size:12px;color:{MUTED};word-break:break-all;">{link}</p>
         <hr class="divider" />
-        <p class="notice">Se você não solicitou a redefinição de senha, ignore este email. Sua conta permanece segura.</p>
+        <p class="notice">Se você não solicitou a redefinição de senha, ignore este e-mail. Sua conta permanece segura.</p>
     """
     return subject, text, _base_template("Recuperação de senha", "Redefina sua senha NexusIA", body)
 
@@ -139,7 +139,7 @@ def email_convite_simulado(nome_convidado: str, nome_criador: str, titulo_simula
           <a class="btn" href="{link}">Acessar simulado →</a>
         </div>
         <hr class="divider" />
-        <p class="notice">Se você não conhece o remetente ou não deseja participar, ignore este email.</p>
+        <p class="notice">Se você não conhece o remetente ou não deseja participar, ignore este e-mail.</p>
     """
     return subject, text, _base_template(f"Convite: {titulo_simulado}", f"Você foi convidado para {titulo_simulado}", body)
 
@@ -150,7 +150,7 @@ def email_novo_admin(nome: str, email: str, senha_temp: str | None = None) -> tu
     text = f"Olá {nome}, sua conta foi promovida a administrador no NexusIA."
     extra = f"""
         <div class="info-box">
-          <div class="info-row"><span class="info-label">Email</span><span class="info-value">{email}</span></div>
+          <div class="info-row"><span class="info-label">E-mail</span><span class="info-value">{email}</span></div>
           {'<div class="info-row"><span class="info-label">Senha temporária</span><span class="info-value">' + senha_temp + '</span></div>' if senha_temp else ''}
           <div class="info-row"><span class="info-label">Perfil</span><span class="info-value"><span class="tag">Administrador</span></span></div>
         </div>

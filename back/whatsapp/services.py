@@ -131,7 +131,7 @@ class EvolutionAPIClient:
             resp.raise_for_status()
             return {"ok": True, "status": resp.status_code, "data": resp.json()}
         except requests.exceptions.ConnectionError as exc:
-            return {"ok": False, "error": "Conexao recusada", "detail": str(exc)}
+            return {"ok": False, "error": "Conexão recusada", "detail": str(exc)}
         except requests.exceptions.Timeout:
             return {"ok": False, "error": "Timeout"}
         except requests.exceptions.HTTPError as exc:
@@ -183,7 +183,7 @@ class EvolutionAPIClient:
             return {"ok": True, "message_id": message_id, "data": data}
         except requests.exceptions.ConnectionError as exc:
             logger.error("Evolution API connection error: %s", exc)
-            return {"ok": False, "error": "Conexao recusada", "detail": str(exc)}
+            return {"ok": False, "error": "Conexão recusada", "detail": str(exc)}
         except requests.exceptions.Timeout:
             logger.error("Evolution API timeout sending to %s", normalized)
             return {"ok": False, "error": "Timeout ao enviar"}

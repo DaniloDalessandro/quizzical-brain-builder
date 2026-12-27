@@ -242,7 +242,7 @@ class TestValidacao:
         ({'ano': 1800}, 'Linha 2, ano: Informe um ano entre 1950 e'),
         ({'ano': 'abc'}, 'Linha 2, ano: '),
         ({'tags': []}, 'Linha 2, tags: informe ao menos uma tag'),
-        ({'ativo': 'talvez'}, 'Linha 2, ativo: use SIM ou NAO'),
+        ({'ativo': 'talvez'}, 'Linha 2, ativo: use SIM ou NÃO'),
         ({'alternativas': ['x' * 501, 'B1', 'C1', 'D1', 'E1']}, 'Linha 2, alternativa_a: '),
         ({'concurso': 'x' * 201}, 'Linha 2, concurso: '),
     ])

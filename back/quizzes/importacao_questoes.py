@@ -343,7 +343,7 @@ def _analisar_linha(linha: LinhaArquivo, catalogo: Catalogo, serializer):
 
     ativo = _ATIVO.get(_chave_nome(texto('ativo')))
     if ativo is None:
-        erros.add('ativo', 'use SIM ou NAO')
+        erros.add('ativo', 'use SIM ou NÃO')
     dados['is_active'] = ativo is not False
 
     for campo, nome in (('enunciado', 'text'), ('concurso', 'concurso'), ('ano', 'ano')):
