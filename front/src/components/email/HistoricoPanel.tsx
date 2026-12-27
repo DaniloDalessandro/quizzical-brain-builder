@@ -117,7 +117,7 @@ function EmailDetailDialog({ item, open, onClose }: { item: HistoryItem | null; 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Mail className="h-5 w-5 text-primary" />
-            Detalhes do Email
+            Detalhes do E-mail
           </DialogTitle>
         </DialogHeader>
 

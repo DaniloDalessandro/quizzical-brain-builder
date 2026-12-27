@@ -44,35 +44,35 @@ describe('EmailSendPanel', () => {
     await selectPremium();
     fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Novidades da semana' } });
     const body = 'Olá <pessoal> & equipe!\nhttps://example.com';
-    fireEvent.change(screen.getByLabelText('Corpo do email'), { target: { value: body } });
+    fireEvent.change(screen.getByLabelText('Corpo do e-mail'), { target: { value: body } });
     const preview = screen.getByTitle('Preview do comunicado').getAttribute('srcdoc');
     expect(preview).toContain('Olá &lt;pessoal&gt; &amp; equipe!');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar email' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar e-mail' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     const request = fetchMock.mock.calls.find(([url]) => url.includes('/emails/send/'));
     expect(JSON.parse(request[1].body)).toEqual({
       to: ['ana@example.com'], subject: 'Novidades da semana', html: preview, text: body,
     });
-    expect(screen.getByRole('button', { name: 'Enviar email' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enviar e-mail' })).toBeDisabled();
   });
 
   it('exige destinatários, título e corpo preenchidos e mantém o rascunho quando o envio falha', async () => {
     render(<EmailSendPanel />);
-    const send = screen.getByRole('button', { name: 'Enviar email' });
+    const send = screen.getByRole('button', { name: 'Enviar e-mail' });
     expect(send).toBeDisabled();
     await selectPremium();
-    fireEvent.change(screen.getByLabelText('Corpo do email'), { target: { value: '  \n  ' } });
+    fireEvent.change(screen.getByLabelText('Corpo do e-mail'), { target: { value: '  \n  ' } });
     expect(send).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Corpo do email'), { target: { value: 'Meu comunicado' } });
+    fireEvent.change(screen.getByLabelText('Corpo do e-mail'), { target: { value: 'Meu comunicado' } });
     expect(send).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Título'), { target: { value: '   ' } });
     expect(send).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Aviso importante' } });
     fetchMock.mockResolvedValueOnce({ ok: false });
     fireEvent.click(send);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Erro ao enviar email'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Erro ao enviar e-mail'));
     expect(screen.getByLabelText('Título')).toHaveValue('Aviso importante');
-    expect(screen.getByLabelText('Corpo do email')).toHaveValue('Meu comunicado');
+    expect(screen.getByLabelText('Corpo do e-mail')).toHaveValue('Meu comunicado');
     expect(screen.getByText('1 usuário selecionado')).toBeInTheDocument();
     expect(send).toBeEnabled();
   });

@@ -992,7 +992,7 @@ export default function AdminPage() {
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <input
-                      type="text" placeholder="Buscar nome ou email..."
+                      type="text" placeholder="Buscar nome ou e-mail..."
                       value={userSearch}
                       onChange={e => { setUserSearch(e.target.value); setUserPage(0); }}
                       className="text-xs rounded-lg border px-2.5 py-1.5 bg-transparent w-full sm:w-[180px]"

@@ -21,8 +21,8 @@ from accounts.models import Profile, Subscription, User, UserRole
 DOMINIO = DOMINIO_CONTAS_TESTE
 CONTAS = [
     # (e-mail,                         nome,     sobrenome,  paga)
-    (f'teste.gratis1@{DOMINIO}', 'Teste', 'Gratis 1', False),
-    (f'teste.gratis2@{DOMINIO}', 'Teste', 'Gratis 2', False),
+    (f'teste.gratis1@{DOMINIO}', 'Teste', 'Grátis 1', False),
+    (f'teste.gratis2@{DOMINIO}', 'Teste', 'Grátis 2', False),
     (f'teste.pago1@{DOMINIO}',   'Teste', 'Pago 1',   True),
     (f'teste.pago2@{DOMINIO}',   'Teste', 'Pago 2',   True),
 ]

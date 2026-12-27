@@ -744,14 +744,14 @@ class UserToggleActiveView(APIView):
         target_is_admin = user.is_superuser or user.roles.filter(role=UserRole.ROLE_ADMIN).exists()
         if target_is_admin and not bool(is_active):
             return Response(
-                {'detail': 'Administradores nao podem ser inativados por esta tela.'},
+                {'detail': 'Administradores não podem ser inativados por esta tela.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         user.is_active = bool(is_active)
         user.save(update_fields=['is_active'])
         action = 'ativado' if user.is_active else 'desativado'
-        log_action(request, 'user_status_updated', 'usuarios', f'Usuario {action}: {user.email}')
+        log_action(request, 'user_status_updated', 'usuarios', f'Usuário {action}: {user.email}')
         return Response(UserAdminSerializer(user).data)
 
 
@@ -765,15 +765,15 @@ class UserRoleManageView(APIView):
     def post(self, request, user_id):
         role = request.data.get("role")
         if role not in self.allowed_roles:
-            return Response({"detail": "Papel invalido."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "Papel inválido."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
-            return Response({"detail": "Usuario nao encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Usuário não encontrado."}, status=status.HTTP_404_NOT_FOUND)
 
         if str(user.pk) == str(request.user.pk) and role != UserRole.ROLE_ADMIN:
             return Response(
-                {"detail": "Voce nao pode remover seu proprio acesso de administrador."},
+                {"detail": "Você não pode remover seu próprio acesso de administrador."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -786,7 +786,7 @@ class UserRoleManageView(APIView):
         if not user.is_superuser:
             user.is_staff = role == UserRole.ROLE_ADMIN
             user.save(update_fields=["is_staff"])
-        log_action(request, 'user_role_updated', 'usuarios', f'Papel {role} atribuido a {user.email}')
+        log_action(request, 'user_role_updated', 'usuarios', f'Papel {role} atribuído a {user.email}')
 
         # Notifica usuário ao ser promovido a admin pela primeira vez
         if role == UserRole.ROLE_ADMIN and created:
@@ -809,14 +809,14 @@ class UserRoleManageView(APIView):
     def delete(self, request, user_id):
         role = request.data.get("role")
         if role not in self.allowed_roles:
-            return Response({"detail": "Papel invalido."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "Papel inválido."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
-            return Response({"detail": "Usuario nao encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Usuário não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         if str(user.pk) == str(request.user.pk) and role == UserRole.ROLE_ADMIN:
             return Response(
-                {"detail": "Voce nao pode remover seu proprio acesso de administrador."},
+                {"detail": "Você não pode remover seu próprio acesso de administrador."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -829,7 +829,7 @@ class UserRoleManageView(APIView):
         if not user.is_superuser:
             user.is_staff = False
             user.save(update_fields=["is_staff"])
-        log_action(request, 'user_role_updated', 'usuarios', f'Papel participante atribuido a {user.email}')
+        log_action(request, 'user_role_updated', 'usuarios', f'Papel participante atribuído a {user.email}')
         return Response(UserAdminSerializer(user).data)
 
 
@@ -841,11 +841,11 @@ class UserPasswordResetByAdminView(APIView):
         try:
             user = User.objects.prefetch_related("roles").get(pk=user_id)
         except User.DoesNotExist:
-            return Response({"detail": "Usuario nao encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Usuário não encontrado."}, status=status.HTTP_404_NOT_FOUND)
 
         if user.is_superuser or user.roles.filter(role=UserRole.ROLE_ADMIN).exists():
             return Response(
-                {"detail": "A redefinicao por esta tela e permitida apenas para usuarios comuns."},
+                {"detail": "A redefinição por esta tela é permitida apenas para usuários comuns."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -882,8 +882,8 @@ class UserPasswordResetByAdminView(APIView):
             # A senha ja foi trocada: dizer que deu certo deixaria o admin sem
             # saber que a pessoa ficou sem acesso e sem o e-mail.
             return Response(
-                {"detail": "A senha foi redefinida, mas o e-mail nao pode ser enviado. "
-                           "Avise o usuario por outro canal."},
+                {"detail": "A senha foi redefinida, mas o e-mail não pôde ser enviado. "
+                           "Avise o usuário por outro canal."},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         return Response({"detail": "Nova senha enviada por e-mail."})

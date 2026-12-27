@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 
 const loginSchema = z.object({
-  email:    z.string().trim().email('Email inválido'),
+  email:    z.string().trim().email('E-mail inválido'),
   password: z.string().min(6, 'Senha deve ter no mínimo 6 caracteres'),
 });
 
@@ -274,7 +274,7 @@ export default function LoginPage() {
 
             {/* Email */}
             <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-sm font-medium">Email</Label>
+              <Label htmlFor="email" className="text-sm font-medium">E-mail</Label>
               <div className="relative">
                 <Mail
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 transition-colors duration-200 pointer-events-none"

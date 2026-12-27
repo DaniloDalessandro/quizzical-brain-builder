@@ -164,7 +164,7 @@ export function ConfigPanel() {
     <div className="flex flex-col h-full gap-4 overflow-auto pb-4">
       <div className="flex items-center justify-between shrink-0">
         <div>
-          <h2 className="text-base font-semibold">Configurações de Email</h2>
+          <h2 className="text-base font-semibold">Configurações de E-mail</h2>
           <p className="text-sm text-muted-foreground">Gerencie providers e remetente padrão</p>
         </div>
         <div className="flex gap-2">
@@ -292,7 +292,7 @@ export function ConfigPanel() {
               <div className="rounded-lg border p-4 space-y-3">
                 <p className="text-sm font-medium">Remetente</p>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1"><Label>Email</Label><Input value={editing.from_email as string ?? ''} onChange={e => field('from_email', e.target.value)} /></div>
+                  <div className="space-y-1"><Label>E-mail</Label><Input value={editing.from_email as string ?? ''} onChange={e => field('from_email', e.target.value)} /></div>
                   <div className="space-y-1"><Label>Nome</Label><Input value={editing.from_name as string ?? ''} onChange={e => field('from_name', e.target.value)} /></div>
                   <div className="col-span-2 space-y-1"><Label>Reply-To</Label><Input value={editing.reply_to as string ?? ''} onChange={e => field('reply_to', e.target.value)} /></div>
                 </div>

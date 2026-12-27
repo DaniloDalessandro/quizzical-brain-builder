@@ -347,7 +347,7 @@ class Profile(AuditModel):
         blank=True,
         validators=[validate_phone],
         verbose_name="WhatsApp",
-        help_text="Numero de WhatsApp com DDD (ex: 11999998888)",
+        help_text="Número de WhatsApp com DDD (ex: 11999998888)",
     )
     avatar_url  = models.URLField(blank=True, null=True, verbose_name="Avatar")
     birth_date  = models.DateField(blank=True, null=True, verbose_name="Data de Nascimento")

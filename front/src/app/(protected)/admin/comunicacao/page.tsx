@@ -102,7 +102,7 @@ export default function ComunicacaoPage() {
               <div>
                 <h1 className="text-xl font-bold tracking-tight leading-tight">Comunicação</h1>
                 <p className="text-sm text-muted-foreground leading-none mt-0.5">
-                  Gerencie avisos, WhatsApp e emails do sistema
+                  Gerencie avisos, WhatsApp e e-mails do sistema
                 </p>
               </div>
             </div>
@@ -118,7 +118,7 @@ export default function ComunicacaoPage() {
               <TabsList className="h-10">
                 <TabsTrigger value="avisos"    className="gap-2 px-4"><Megaphone         className="h-4 w-4" />Avisos</TabsTrigger>
                 <TabsTrigger value="whatsapp"  className="gap-2 px-4"><MessageSquareMore className="h-4 w-4" />WhatsApp</TabsTrigger>
-                <TabsTrigger value="email"     className="gap-2 px-4"><Mail              className="h-4 w-4" />Email</TabsTrigger>
+                <TabsTrigger value="email"     className="gap-2 px-4"><Mail              className="h-4 w-4" />E-mail</TabsTrigger>
               </TabsList>
             </div>
 
