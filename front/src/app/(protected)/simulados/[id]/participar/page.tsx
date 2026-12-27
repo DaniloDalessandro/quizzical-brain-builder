@@ -414,87 +414,57 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
       return t;
     })();
 
+    // O título do simulado traz o nome completo do edital; aqui basta o órgão.
+    const heading = quizInfo.orgao?.trim() ? `Concurso: ${quizInfo.orgao.trim()}` : displayTitle;
+
+    const details = [
+      { label: 'Cargo',        value: quizInfo.cargo },
+      { label: 'Banca',        value: quizInfo.banca_sigla || quizInfo.banca_name || '-' },
+      { label: 'Edital',       value: quizInfo.edital },
+      { label: 'Visibilidade', value: quizInfo.visibility === 'public' ? 'Público' : 'Privado' },
+    ].filter(d => d.value);
+
     return (
       <Layout>
-        <div className="min-h-full bg-[#F8FAFC] dark:bg-background flex items-center justify-center px-4 sm:px-6 lg:px-8 py-8 pb-24 lg:py-8">
-          <div className="w-full max-w-6xl bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-3xl shadow-sm p-6 sm:p-8">
+        {/* Desktop: a tela cabe na janela (só as listas longas rolam por dentro). Celular: rolagem normal. */}
+        <div className="min-h-full lg:h-full lg:min-h-[440px] bg-[#F8FAFC] dark:bg-background flex items-center justify-center px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-4">
+          <div className="w-full max-w-6xl lg:max-h-full lg:flex lg:flex-col bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-3xl shadow-sm p-5 sm:p-6">
 
             {/* ── Identification ── */}
-            <div className="mb-8 space-y-3">
-
-                      {(quizInfo.banca_sigla || quizInfo.cargo) && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  {quizInfo.banca_sigla && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-muted border border-[#E2E8F0] dark:border-border px-3 py-1 text-xs font-bold font-mono text-[#64748B] dark:text-muted-foreground shadow-sm">
-                      <Building2 className="h-3 w-3" />
-                      {quizInfo.banca_sigla}
-                    </span>
-                  )}
-                  {quizInfo.cargo && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white dark:bg-muted border border-[#E2E8F0] dark:border-border px-3 py-1 text-xs font-semibold text-[#64748B] dark:text-muted-foreground shadow-sm">
-                      {quizInfo.cargo}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-[#1E293B] dark:text-foreground leading-tight tracking-tight">
-                {displayTitle}
+            <div className="mb-5 space-y-2 lg:shrink-0">
+              <h1
+                title={heading}
+                className="text-2xl lg:text-3xl font-black text-[#1E293B] dark:text-foreground leading-tight tracking-tight line-clamp-4 lg:line-clamp-2"
+              >
+                {heading}
               </h1>
 
-              <div className="space-y-1">
-                {quizInfo.orgao && (
-                  <p className="text-sm text-[#64748B] dark:text-muted-foreground">
-                    <span className="font-semibold text-[#1E293B] dark:text-foreground">Concurso:</span>{' '}
-                    {quizInfo.orgao}
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-x-6 gap-y-1">
+                {details.map(({ label, value }) => (
+                  <p key={label} className="text-sm text-[#64748B] dark:text-muted-foreground">
+                    <span className="font-semibold text-[#1E293B] dark:text-foreground">{label}:</span>{' '}
+                    {value}
                   </p>
-                )}
-                {quizInfo.edital && (
-                  <p className="text-sm text-[#64748B] dark:text-muted-foreground">
-                    <span className="font-semibold text-[#1E293B] dark:text-foreground">Edital:</span>{' '}
-                    {quizInfo.edital}
-                  </p>
-                )}
-                {quizInfo.cargo && (
-                  <p className="text-sm text-[#64748B] dark:text-muted-foreground">
-                    <span className="font-semibold text-[#1E293B] dark:text-foreground">Cargo:</span>{' '}
-                    {quizInfo.cargo}
-                  </p>
-                )}
-                <p className="text-sm text-[#64748B] dark:text-muted-foreground">
-                  <span className="font-semibold text-[#1E293B] dark:text-foreground">Visibilidade:</span>{' '}
-                  {quizInfo.visibility === 'public' ? 'Público' : 'Privado'}
-                </p>
-                <p className="text-sm text-[#64748B] dark:text-muted-foreground">
-                  <span className="font-semibold text-[#1E293B] dark:text-foreground">Banca:</span>{' '}
-                  {quizInfo.banca_name || quizInfo.banca_sigla || '-'}
-                </p>
+                ))}
               </div>
-
-              <p className="text-sm text-[#64748B] dark:text-muted-foreground leading-relaxed">
-                Simulado gerado automaticamente pelo Nexus AI.
-                {quizInfo.banca_name && (
-                  <> Banca: {quizInfo.banca_name}.</>
-                )}
-              </p>
             </div>
 
             {/* ── Main grid ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-6 lg:items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] lg:grid-rows-[minmax(0,1fr)] gap-4 lg:min-h-0">
 
               {/* Left: info cards + disciplinas */}
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 lg:min-h-0">
                 {/* 6 cards - mesmo tamanho, mesma fonte, mesmo layout */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:shrink-0">
                   {infoCards.map(({ label, value, icon: Icon, iconBg, iconColor }) => (
                     <div
                       key={label}
-                      className="bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-2xl p-4 flex flex-col items-center text-center gap-2.5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-default"
+                      className="bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-2xl p-3 flex items-center gap-2.5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-default"
                     >
-                      <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', iconBg)}>
+                      <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center shrink-0', iconBg)}>
                         <Icon className={cn('h-5 w-5', iconColor)} />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs font-medium text-[#64748B] dark:text-muted-foreground">{label}</p>
                         <p className="text-sm font-bold text-[#1E293B] dark:text-foreground leading-snug mt-0.5">{value}</p>
                       </div>
@@ -503,8 +473,8 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
                 </div>
 
                 {quizInfo.disciplines.length > 0 && (
-                  <div className="bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-2xl p-4">
-                    <div className="flex items-center gap-2 mb-3">
+                  <div className="lg:flex-1 lg:min-h-0 flex flex-col bg-white dark:bg-card border border-[#E2E8F0] dark:border-border rounded-2xl p-4">
+                    <div className="flex items-center gap-2 mb-3 shrink-0">
                       <div className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950 flex items-center justify-center shrink-0">
                         <BookOpen className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                       </div>
@@ -513,7 +483,7 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
                         {quizInfo.disciplines.length} área{quizInfo.disciplines.length !== 1 ? 's' : ''}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-2 max-h-[96px] overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin' }}>
+                    <div className="flex flex-wrap content-start gap-2 lg:min-h-0 lg:overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin' }}>
                       {quizInfo.disciplines.map(d => (
                         <div
                           key={d.discipline_id}
@@ -531,13 +501,13 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
               </div>
 
               {/* Right: rules + actions */}
-              <div className="flex flex-col gap-3">
-                <div className="flex-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-2xl p-5">
-                  <div className="flex items-center gap-2 mb-4">
+              <div className="flex flex-col gap-3 lg:min-h-0">
+                <div className="flex-1 lg:min-h-0 flex flex-col bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-2xl p-4">
+                  <div className="flex items-center gap-2 mb-3 shrink-0">
                     <Info className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
                     <h3 className="text-sm font-bold text-amber-900 dark:text-amber-300">Antes de começar</h3>
                   </div>
-                  <ul className="space-y-3">
+                  <ul className="space-y-2 lg:min-h-0 lg:overflow-y-auto pr-1" style={{ scrollbarWidth: 'thin' }}>
                     {rules.map((rule, i) => (
                       <li key={i} className="flex items-start gap-2.5">
                         <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
@@ -547,23 +517,25 @@ export default function QuizPlayPage({ params }: { params: { id: string } }) {
                   </ul>
                 </div>
 
-                <button
-                  onClick={handleStart}
-                  aria-label="Iniciar Simulado"
-                  className="w-full h-12 rounded-xl font-bold text-white text-sm bg-gradient-to-r from-[#A855F7] to-[#EC4899] hover:opacity-90 active:opacity-80 transition-opacity shadow-lg shadow-purple-500/30 flex items-center justify-center gap-2"
-                >
-                  <Play className="h-4 w-4" />
-                  Iniciar Simulado
-                </button>
-
-                <button
-                  onClick={() => router.push('/meus-simulados')}
-                  aria-label="Voltar para simulados"
-                  className="w-full h-12 rounded-xl font-bold text-sm border border-[#E2E8F0] dark:border-border text-[#64748B] dark:text-muted-foreground bg-white dark:bg-card hover:bg-[#F8FAFC] dark:hover:bg-muted hover:shadow-sm transition-all duration-200 flex items-center justify-center gap-2"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  Voltar
-                </button>
+                {/* No celular os botões ficam na barra fixa do rodapé */}
+                <div className="hidden lg:grid grid-cols-[1fr_2fr] gap-3 shrink-0">
+                  <button
+                    onClick={() => router.push('/meus-simulados')}
+                    aria-label="Voltar para simulados"
+                    className="w-full h-12 rounded-xl font-bold text-sm border border-[#E2E8F0] dark:border-border text-[#64748B] dark:text-muted-foreground bg-white dark:bg-card hover:bg-[#F8FAFC] dark:hover:bg-muted hover:shadow-sm transition-all duration-200 flex items-center justify-center gap-2"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar
+                  </button>
+                  <button
+                    onClick={handleStart}
+                    aria-label="Iniciar Simulado"
+                    className="w-full h-12 rounded-xl font-bold text-white text-sm bg-gradient-to-r from-[#A855F7] to-[#EC4899] hover:opacity-90 active:opacity-80 transition-opacity shadow-lg shadow-purple-500/30 flex items-center justify-center gap-2"
+                  >
+                    <Play className="h-4 w-4" />
+                    Iniciar Simulado
+                  </button>
+                </div>
               </div>
             </div>
 
