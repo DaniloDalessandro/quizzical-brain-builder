@@ -101,6 +101,7 @@ import { QuizActionsMenu } from '@/components/quiz/QuizActionsMenu';
 import { GenerateStudyPlanDialog } from '@/components/study-plan/GenerateStudyPlanDialog';
 import { toast } from 'sonner';
 import { API } from '@/lib/api';
+import { nomeSimulado } from '@/lib/nomeSimulado';
 
 const PAGE_SIZE = 9;
 
@@ -609,10 +610,13 @@ export default function SimuladosPage() {
                   )} />
 
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-sm truncate group-hover:text-primary transition-colors">
-                      {quiz.title}
+                    <p title={quiz.title} className="font-semibold text-sm truncate group-hover:text-primary transition-colors">
+                      {nomeSimulado(quiz)}
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      {quiz.cargo && (
+                        <span className="text-xs text-muted-foreground truncate max-w-full">{quiz.cargo}</span>
+                      )}
                       {quiz.nature_name && (
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                           {quiz.nature_name}
