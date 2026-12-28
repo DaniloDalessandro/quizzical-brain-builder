@@ -12,6 +12,7 @@ import {
 import { useInView } from '@/hooks/useInView';
 import ParticipationConfirmDialog from '@/components/quiz/ParticipationConfirmDialog';
 import { API } from '@/lib/api';
+import { nomeSimulado } from '@/lib/nomeSimulado';
 import { cn } from '@/lib/utils';
 
 interface PublicQuiz {
@@ -29,6 +30,7 @@ interface PublicQuiz {
   total_points?: number;
   creator_name?: string | null;
   cargo?: string | null;
+  orgao?: string | null;
 }
 
 const QUIZ_FEATURES = [
@@ -234,7 +236,7 @@ export function FeaturesSection({ onOpenRegister }: { onOpenRegister: () => void
                           <Badge variant="secondary" className="text-xs shrink-0">{quiz.nature_name}</Badge>
                         )}
                       </div>
-                      <h3 className="font-bold text-base mb-2 line-clamp-2 leading-snug">{quiz.title}</h3>
+                      <h3 className="font-bold text-base mb-2 line-clamp-2 leading-snug">{nomeSimulado(quiz)}</h3>
                       {quiz.description && (
                         <p className="text-sm text-muted-foreground line-clamp-2 mb-3 leading-relaxed">{quiz.description}</p>
                       )}
