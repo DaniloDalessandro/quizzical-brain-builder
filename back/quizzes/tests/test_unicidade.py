@@ -302,6 +302,21 @@ class TestSemBancaRecebeBanca:
         q.refresh_from_db()
         assert (q.concurso, q.ano) == ('NEXUS', 2026)
 
+    def test_0055_atualidades_com_2026(self):
+        nexus, fcc = BancaFactory(name='NEXUSAI', sigla='NEXUS'), BancaFactory(name='FCC', sigla='FCC')
+        atualidades = DisciplineFactory(name='ATUALIDADES')
+        casos = [
+            (QuestionFactory(banca=nexus, discipline=atualidades, concurso='NEXUS'), 2026),
+            (QuestionFactory(banca=nexus, discipline=atualidades, concurso='NEXUS', ano=2020), 2020),
+            (QuestionFactory(banca=nexus, discipline=atualidades), None),
+            (QuestionFactory(banca=fcc, discipline=atualidades, concurso='NEXUS'), None),
+            (QuestionFactory(banca=nexus, concurso='NEXUS'), None),
+        ]
+        importlib.import_module('quizzes.migrations.0055_atualidades_ano_nexus').preencher(apps, None)
+        for q, ano in casos:
+            q.refresh_from_db()
+            assert q.ano == ano
+
     def test_ia_sem_banca_identificada(self):
         q = {'text': 'Questão sem banca?', 'banca': 'Não identificado',
              'options': [{'text': 'a', 'is_correct': True}, {'text': 'b'}]}
