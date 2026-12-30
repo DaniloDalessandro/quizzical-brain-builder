@@ -73,7 +73,7 @@ class TestBancasDoSimulado:
 
 @pytest.mark.django_db
 class TestAtualidades:
-    """Só do banco, dos últimos 2 anos; a IA não cria."""
+    """Só do banco (edital + Nexus), dos últimos 2 anos; a IA não cria."""
 
     @pytest.fixture(autouse=True)
     def _ano(self, monkeypatch):
@@ -91,23 +91,23 @@ class TestAtualidades:
         q = lambda banca, ano, texto: QuestionFactory(discipline=disc, banca=banca, ano=ano, text=texto)  # noqa: E731
         q(fgv, 2017, 'Sobre as eleições francesas, assinale o presidente eleito.')
         q(fgv, None, 'Qual festival de cinema premiou o longa brasileiro?')
+        q(outra, 2026, 'Qual vacina passou a integrar o calendário nacional?')
         return [
             q(fgv, 2024, 'Quais chuvas atingiram o Rio Grande do Sul?').id,
             q(nexus, 2025, 'Em qual capital amazônica ocorreu a conferência do clima?').id,
-            q(outra, 2026, 'Qual vacina passou a integrar o calendário nacional?').id,
         ]
 
     @pytest.mark.parametrize('nome', ['Atualidades', 'Conhecimentos Gerais e Atualidades'])
     def test_so_recentes_e_na_ordem_das_bancas(self, nome):
         recentes = self._questoes()
-        ctx = A.BankSearchAgent().run(self._ctx(3, nome))
+        ctx = A.BankSearchAgent().run(self._ctx(2, nome))
         assert [q.id for q in ctx.bank_found[nome]] == recentes
         A.conferir_atualidades(ctx)
 
     def test_falta_questao_para_com_mensagem(self):
         self._questoes()
         ctx = A.BankSearchAgent().run(self._ctx(5))
-        with pytest.raises(ValueError, match='pede 5 .* tem só 3 .*2024 em diante.* mais 2 '):
+        with pytest.raises(ValueError, match='pede 5 .* tem só 2 .*da banca FGV ou da NEXUS, prova de 2024 em diante.* mais 3 '):
             A.conferir_atualidades(ctx)
 
     def test_outras_disciplinas_nao_sao_afetadas(self):
