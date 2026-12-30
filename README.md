@@ -438,6 +438,14 @@ Regra unica em `back/quizzes/unicidade.py`, usada por tela, API, importacoes e I
 
 ---
 
+## Bancas das questoes do simulado
+
+- **Simulado por edital (IA):** as questoes do banco vem da banca do edital e, para o que faltar, da banca Nexus (nome comecando com `NEXUS`). Questao de outra banca ou sem banca nunca entra; o que ainda faltar e gerado pela IA. CESPE e CEBRASPE contam como a mesma banca. Regra em `bancas_do_simulado()` (`back/quizzes/unicidade.py`).
+- **Simulado manual:** banca escolhida, banca Nexus ou sem banca.
+- **Atualidades:** quando o edital tem a disciplina (ou topico), a IA cria questoes novas com regras proprias (data de hoje, so fatos conhecidos, sempre com mes/ano). A IA nao consulta noticias.
+
+---
+
 ## Health Checks
 
 | Endpoint | Tipo | O que verifica |

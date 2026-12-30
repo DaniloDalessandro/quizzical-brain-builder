@@ -12,7 +12,7 @@ Registros excluídos (deleted_at preenchido) não contam.
 """
 import re
 
-from django.db.models import F, Func, TextField, Value
+from django.db.models import F, Func, Q, TextField, Value
 from django.db.models.functions import MD5, Lower, Trim
 
 COM_ACENTO = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ'
@@ -108,3 +108,39 @@ def sigla_livre(sigla: str) -> str:
         livre = f'{base[:16]}-{n}'
         n += 1
     return livre
+
+
+# ─── Bancas de um simulado ────────────────────────────────────────────────────
+
+# Mesma organizadora com dois nomes: o CESPE virou CEBRASPE.
+_MESMA_BANCA = ({'cespe', 'cebraspe'},)
+
+
+def _palavras_banca(*textos) -> set:
+    return {p for t in textos for p in re.split(r'\W+', (t or '').lower()) if p}
+
+
+def q_banca_nexus(prefixo='banca__'):
+    """Filtro da banca Nexus, a do próprio sistema: NEXUS, NEXUSAI, NEXUS IA..."""
+    return Q(**{f'{prefixo}name__istartswith': 'nexus'})
+
+
+def bancas_do_simulado(nome, sigla='') -> tuple[set, set]:
+    """
+    (ids da banca do edital, ids da banca Nexus): só destas saem as questões do
+    simulado (pedido do Danilo, 29/12/2026). Banca do edital desconhecida ou
+    ainda não cadastrada = primeiro conjunto vazio.
+    """
+    from .models import Banca
+    nexus = set(Banca.objects.filter(q_banca_nexus('')).values_list('id', flat=True))
+    edital = set()
+    if (nome or '').strip().lower() not in ('', 'não identificado', 'n/a'):
+        achada = achar_banca(nome, sigla)
+        if achada is not None:
+            edital.add(achada.id)
+        palavras = _palavras_banca(nome, sigla)
+        for nomes in _MESMA_BANCA:
+            if palavras & nomes:
+                edital.update(b.id for b in Banca.objects.all()
+                              if _palavras_banca(b.name, b.sigla) & nomes)
+    return edital, nexus - edital
