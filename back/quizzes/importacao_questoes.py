@@ -26,6 +26,7 @@ from .models import (
     ScoringRule, Tag, UserAnswer, unique_slug,
 )
 from .serializers import QuestionImportSerializer
+from .unicidade import achar_banca, sigla_livre, sigla_no_nome
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,19 @@ class Catalogo:
             for obj in modelo.objects.order_by('-is_active', 'created_at'):
                 nomes.setdefault(_chave_nome(obj.name), []).append(obj)
             self._itens[tipo] = nomes
+        # "FGV" no arquivo é a banca de sigla FGV, não uma banca nova.
+        self._siglas = {}
+        for obj in Banca.objects.order_by('-is_active', 'created_at'):
+            if obj.sigla:
+                self._siglas.setdefault(_chave_nome(obj.sigla), []).append(obj)
 
     def buscar(self, tipo, nome):
         """Devolve (objeto ou Faltante, mensagem de erro)."""
         achados = self._itens[tipo].get(_chave_nome(nome), [])
+        if not achados and tipo == 'banca':
+            achados = next(
+                (self._siglas[c] for c in map(_chave_nome, (sigla_no_nome(nome.strip()), nome)) if c in self._siglas), [],
+            )
         if achados:
             # "Pais" e "País" podem existir juntos: a grafia igual tem prioridade.
             exato = next((o for o in achados if o.name.casefold() == nome.strip().casefold()), None)
@@ -121,7 +131,10 @@ def _criar_faltantes(faltantes, user) -> dict:
     for faltante in faltantes:
         modelo = Catalogo.MODELOS[faltante.tipo]
         # O nome é único até entre os excluídos: criar de novo quebraria.
-        obj = modelo.all_objects.filter(name__iexact=faltante.nome).first()
+        if faltante.tipo == 'banca':
+            obj = achar_banca(faltante.nome)
+        else:
+            obj = modelo.all_objects.filter(name__iexact=faltante.nome).first()
         if obj is not None:
             obj.deleted_at = None
             obj.is_active = True
@@ -130,7 +143,9 @@ def _criar_faltantes(faltantes, user) -> dict:
         else:
             campos = {'name': faltante.nome, 'created_by': user}
             if faltante.tipo == 'banca':
-                campos['sigla'] = re.split(r'[/\s]', faltante.nome)[0][:20] or faltante.nome[:20]
+                campos['sigla'] = sigla_livre(
+                    sigla_no_nome(faltante.nome) or re.split(r'[/\s]', faltante.nome)[0] or faltante.nome
+                )
                 campos['scoring_rule'] = regra_padrao
             campos['slug'] = unique_slug(
                 modelo.all_objects, faltante.nome, max_length=modelo._meta.get_field('slug').max_length,

@@ -4,6 +4,7 @@ import importlib
 import pytest
 from django.apps import apps as django_apps
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 
 from quizzes.models import Option, Question, Quiz
 
@@ -88,6 +89,9 @@ def test_recadastra_em_texto_quando_enunciado_e_alternativas_estao_escritos(db, 
     for i, letra in enumerate('ABCDE'):
         Option.objects.create(question=q, text=f'alternativa {letra}', is_correct=(i == 2), order_index=i)
 
+    # Quando a 0047 roda, o enunciado único (0052) ainda não existe.
+    with connection.cursor() as c:
+        c.execute('DROP INDEX question_enunciado_unico')
     mig.limpar(django_apps, None)
 
     assert not Question.objects.filter(id=q.id).exists()

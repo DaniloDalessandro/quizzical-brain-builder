@@ -343,6 +343,7 @@ def modelo_xlsx() -> bytes:
         'correta: a letra da alternativa certa, de A a E (de A a D se a questão tiver 4).',
         'tags: separe por ponto e vírgula. Informe ao menos uma.',
         'tipo, disciplina, banca e tags são buscados pelo nome, sem diferenciar maiúsculas nem acentos.',
+        'A banca também pode vir pela sigla já cadastrada (ex.: FGV).',
         'Enunciado que já existe no banco é ignorado.',
         f'Limites: {settings.IMPORTACAO_QUESTOES_MAX_MB} MB e {max_questoes()} questões por arquivo.',
     ):

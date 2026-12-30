@@ -219,13 +219,20 @@ class TestFaltaContaRepetidas:
         ctx.validated = {}
         assert [(d['name'], n) for d, n in A.faltas_por_disciplina(ctx)] == [('B', 1)]
 
-    def test_mesmo_texto_com_outro_numero_de_alternativas_vira_questao_nova(self):
-        antiga = QuestionFactory(text='Enunciado repetido de um teste anterior com cinco opções?')
-        for i in range(4, 5):   # factory cria 4; garante 5 na antiga
-            antiga.options.create(text=f'extra {i}', is_correct=False, order_index=i)
-        nova = A.AssemblerAgent._save_question(
-            _gerada('Enunciado repetido de um teste anterior com cinco opções?', n=4),
-            DisciplineFactory(), antiga.nature, None, UserFactory(),
-        )
-        assert nova is not None and nova.id != antiga.id
-        assert nova.options.count() == 4
+    def test_mesmo_texto_com_outro_numero_de_alternativas_conta_como_falta(self):
+        """Enunciado é único no banco: a gerada igual não é salva, e outra é gerada no lugar."""
+        texto = 'Enunciado repetido de um teste anterior com cinco opções?'
+        antiga = QuestionFactory(text=texto)
+        antiga.options.create(text='extra', is_correct=False, order_index=4)   # factory cria 4
+        ctx = _ctx()
+        ctx.disciplines = [{'name': 'Português', 'question_count': 1}]
+        ctx.bank_found = {}
+        ctx.validated = {'Português': [_gerada(texto, n=4)]}
+        assert [n for _, n in A.faltas_por_disciplina(ctx)] == [1]
+        assert A.AssemblerAgent._save_question(
+            _gerada(texto, n=4), DisciplineFactory(), antiga.nature, None, UserFactory(),
+        ) is None
+        # Com o mesmo nº de alternativas, reaproveita a do banco.
+        assert A.AssemblerAgent._save_question(
+            _gerada(f'  {texto.upper()} ', n=5), DisciplineFactory(), antiga.nature, None, UserFactory(),
+        ) == antiga
