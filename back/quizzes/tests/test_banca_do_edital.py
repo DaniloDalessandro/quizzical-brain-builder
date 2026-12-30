@@ -71,36 +71,52 @@ class TestBancasDoSimulado:
         assert [q['text'] for q in ctx.validated['Língua Portuguesa']] == [TEXTOS[1]]
 
 
+@pytest.mark.django_db
 class TestAtualidades:
-    def test_reconhece_a_disciplina(self):
-        assert A.disciplina_atualidades('ATUALIDADES')
-        assert A.disciplina_atualidades('Conhecimentos Gerais e Atualidades')
-        assert A.disciplina_atualidades('Conhecimentos Gerais', ['Atualidades do Brasil e do mundo'])
-        assert not A.disciplina_atualidades('Direito Penal', ['Leis atualizadas'])
+    """Só do banco (edital + Nexus), dos últimos 2 anos; a IA não cria."""
 
-    @pytest.mark.parametrize('nome,tem_regras', [('Atualidades', True), ('Língua Portuguesa', False)])
-    def test_gera_questoes_com_as_regras(self, monkeypatch, nome, tem_regras):
-        from types import SimpleNamespace
+    @pytest.fixture(autouse=True)
+    def _ano(self, monkeypatch):
+        monkeypatch.setattr(A, '_ano_minimo_atualidades', lambda: 2024)
 
-        from agents.simulado.schemas import QuestionsBatch
-
-        prompts = []
-
-        def responder(agent, prompt, schema=None):
-            prompts.append(prompt)
-            base = len(prompts) * 10
-            return QuestionsBatch.model_validate({'questions': [{
-                'text': f'Enunciado de teste número {base + i} sobre um fato de 2025?',
-                'options': [{'letter': x, 'text': f'op {x}', 'is_correct': x == 'A'} for x in 'ABCD'],
-                'correct_answer': 'A', 'justification': 'j', 'topic': 't',
-            } for i in range(8)]})
-
-        monkeypatch.setattr(A, '_make_agent', lambda *a, **k: None)
-        monkeypatch.setattr(A, '_run_agent', responder)
-        monkeypatch.setattr(A, '_hoje', lambda: '30/12/2026')
+    def _ctx(self, n, nome='Atualidades'):
         ctx = _ctx('FGV')
-        ctx.memory = SimpleNamespace(covered_topics=lambda n: [], add_covered_topic=lambda n, t: None)
-        novas = A.QuestionGeneratorAgent()._generate_disc(
-            {'name': nome, 'question_count': 3, 'topics': []}, ctx)
-        assert len(novas) >= 3
-        assert all(('hoje é 30/12/2026' in p) == tem_regras for p in prompts)
+        ctx.disciplines = [{'name': nome, 'question_count': n, 'topics': ['Política, economia e sociedade']}]
+        return ctx
+
+    def _questoes(self):
+        disc = DisciplineFactory(name='ATUALIDADES')
+        fgv, nexus = BancaFactory(name='FGV', sigla='FGV'), BancaFactory(name='NEXUSAI', sigla='NEXUS')
+        outra = BancaFactory(name='CETREDE', sigla='CETREDE')
+        q = lambda banca, ano, texto: QuestionFactory(discipline=disc, banca=banca, ano=ano, text=texto)  # noqa: E731
+        q(fgv, 2017, 'Sobre as eleições francesas, assinale o presidente eleito.')
+        q(fgv, None, 'Qual festival de cinema premiou o longa brasileiro?')
+        q(outra, 2026, 'Qual vacina passou a integrar o calendário nacional?')
+        return [
+            q(fgv, 2024, 'Quais chuvas atingiram o Rio Grande do Sul?').id,
+            q(nexus, 2025, 'Em qual capital amazônica ocorreu a conferência do clima?').id,
+        ]
+
+    @pytest.mark.parametrize('nome', ['Atualidades', 'Conhecimentos Gerais e Atualidades'])
+    def test_so_recentes_e_na_ordem_das_bancas(self, nome):
+        recentes = self._questoes()
+        ctx = A.BankSearchAgent().run(self._ctx(2, nome))
+        assert [q.id for q in ctx.bank_found[nome]] == recentes
+        A.conferir_atualidades(ctx)
+
+    def test_falta_questao_para_com_mensagem(self):
+        self._questoes()
+        ctx = A.BankSearchAgent().run(self._ctx(5))
+        with pytest.raises(ValueError, match='pede 5 .* tem só 2 .*da banca FGV ou da NEXUS, prova de 2024 em diante.* mais 3 '):
+            A.conferir_atualidades(ctx)
+
+    def test_outras_disciplinas_nao_sao_afetadas(self):
+        A.conferir_atualidades(_ctx('FGV'))
+
+
+def test_ano_minimo_das_atualidades(monkeypatch):
+    from datetime import date
+
+    from django.utils import timezone
+    monkeypatch.setattr(timezone, 'localdate', lambda *a: date(2027, 1, 2))
+    assert A._ano_minimo_atualidades() == 2025

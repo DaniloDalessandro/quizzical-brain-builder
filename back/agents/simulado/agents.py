@@ -1538,6 +1538,39 @@ def _bancas_do_simulado(ctx: AgentContext) -> tuple[set, set]:
     return bancas_do_simulado(ctx.banca_name, ctx.banca_sigla)
 
 
+# Atualidades vem só do banco, com prova dos últimos 2 anos (pedido do Danilo,
+# 29/12/2026): a IA errava datas e números dos fatos recentes.
+_ANOS_ATUALIDADES = 2
+
+
+def disciplina_atualidades(nome: str) -> bool:
+    """'Atualidades', 'Conhecimentos Gerais e Atualidades', 'Atualidades / Cultura'..."""
+    return 'atualidade' in _norm_nome(nome)
+
+
+def _ano_minimo_atualidades() -> int:
+    from django.utils import timezone
+    return timezone.localdate().year - _ANOS_ATUALIDADES
+
+
+def conferir_atualidades(ctx: AgentContext) -> None:
+    """Falta questão recente de Atualidades: para antes de gerar o resto, dizendo o que cadastrar."""
+    for d in ctx.disciplines:
+        name = (d.get('name') or '').strip()
+        if not disciplina_atualidades(name):
+            continue
+        needed = max(1, d.get('question_count') or 5)
+        tem = len(ctx.bank_found.get(name) or [])
+        if tem < needed:
+            banca = ctx.banca_sigla or ctx.banca_name
+            de_quem = f'da banca {banca} ou da NEXUS' if banca else 'da banca NEXUS'
+            raise ValueError(
+                f'O edital pede {needed} questões de "{name}", mas o banco tem só {tem} que servem '
+                f'({de_quem}, prova de {_ano_minimo_atualidades()} em diante, com {ctx.num_alternativas} alternativas). '
+                f'Cadastre mais {needed - tem} em Banco de Perguntas, com o ano da prova preenchido, e tente novamente.'
+            )
+
+
 class BankSearchAgent:
     """
     Agente 7 - Busca questões no banco existente.
@@ -1549,7 +1582,8 @@ class BankSearchAgent:
 
     Só entram questões da banca do edital e, para o que faltar, da banca Nexus
     (pedido do Danilo, 29/12/2026). De outra banca ou sem banca, nunca: o que
-    ainda faltar é gerado.
+    ainda faltar é gerado. Atualidades segue as mesmas bancas (escolha do Danilo),
+    só dos últimos anos, e não é gerada: se faltar, conferir_atualidades() para.
 
     Toda questão encontrada passa pelo filtro de relevância: tem que casar com o
     conteúdo programático da disciplina e não citar outro município/órgão.
@@ -1579,7 +1613,8 @@ class BankSearchAgent:
             # Genérica ("Conhecimentos Específicos"): o nome é igual para todos os
             # cargos e o banco trazia contabilidade para Agente Administrativo
             # (reteste 2, 07/12/2026). Essas questões são sempre geradas.
-            if disciplina_local(name, lugares) or disciplina_generica(name):
+            atualidades = disciplina_atualidades(name)
+            if not atualidades and (disciplina_local(name, lugares) or disciplina_generica(name)):
                 log.info('bank_search_pulado', job_id=ctx.job_id, discipline=name,
                          motivo='local' if disciplina_local(name, lugares) else 'generica')
                 ctx.bank_found[name] = []
@@ -1603,6 +1638,9 @@ class BankSearchAgent:
             return False
         if not mesma_disciplina_do_banco(disc_name, _nome_disciplina(q)):
             return False
+        if disciplina_atualidades(disc_name):
+            # Fato recente não repete as palavras do conteúdo programático ("política, economia...")
+            return True
         if disciplina_generica(disc_name):
             # "Conhecimentos Específicos" de outro cargo: só com conteúdo bem parecido
             return questao_relevante(texto, disc_name, topics, minimo=3)
@@ -1687,6 +1725,12 @@ class BankSearchAgent:
                 continue
             banca_q = Q() if ids is None else Q(banca_id__in=ids)
 
+            if disciplina_atualidades(disc_name):
+                if len(results) < needed:
+                    adicionar(_qs(banca_q & Q(discipline__name__icontains='atualidade',
+                                              ano__gte=_ano_minimo_atualidades())).order_by('-ano', 'id'))
+                continue
+
             # 1. RAG via Knowledge Base (PgVector ou coseno)
             if len(results) < needed and self._kb and self._kb.available:
                 semantic = self._kb.search(
@@ -1748,22 +1792,19 @@ Tópicos JÁ ABORDADOS (NÃO repita):
 """
 
 
-# Atualidades: a IA não consulta notícias e não sabe o que mudou depois do
-# treinamento; por isso só usa fatos que conhece bem, sempre com data.
+# Atualidades como tópico de outra disciplina (ex.: "Conhecimentos Gerais"), que é
+# gerada: a IA não consulta notícias, então só usa fatos que conhece bem.
 _GEN_ATUALIDADES = """
 Regras para ATUALIDADES (hoje é {hoje}):
 - Crie questões novas sobre fatos e temas recentes de relevância nacional ou internacional: política,
   economia, sociedade, ciência, tecnologia, meio ambiente, saúde e cultura, dentro do conteúdo do edital
 - Use apenas fatos reais que você conhece com certeza. Nunca invente acontecimento, número, lei, data ou nome
-- Diga no enunciado o mês/ano ou o ano do fato. Não use "atual", "atualmente", "recentemente" ou "neste ano"
+- Situe o fato no tempo pelo ano, só quando tiver certeza dele. Mês, percentual, valor e placar de votação ficam
+  de fora se houver qualquer dúvida. Não use "atual", "atualmente", "recentemente" ou "neste ano"
+- Confira se o enunciado não se contradiz (ex.: dizer que um índice "subiu" e que "já vinha sendo mantido")
 - Não pergunte quem ocupa um cargo hoje nem o valor vigente de um índice: isso pode ter mudado
 - Na falta de fatos recentes seguros, cobre causas, conceitos e consequências de temas que seguem em debate
 """
-
-
-def disciplina_atualidades(nome: str, topics: list[str] | None = None) -> bool:
-    """'Atualidades', 'Conhecimentos Gerais e Atualidades' ou tópico que cita Atualidades."""
-    return any('atualidade' in _norm_nome(t) for t in [nome, *(topics or [])])
 
 
 def _hoje() -> str:
@@ -1890,7 +1931,7 @@ class QuestionGeneratorAgent:
                 n_alt          = ctx.num_alternativas,
                 letras         = ', '.join('ABCDE'[:ctx.num_alternativas]),
             )
-            if disciplina_atualidades(name, topics):
+            if any(disciplina_atualidades(t) for t in topics):
                 prompt += _GEN_ATUALIDADES.format(hoje=_hoje())
 
             try:
@@ -2007,6 +2048,8 @@ Avalie cada questão e reprove se houver:
 - Distratores obviamente incorretos (qualidade baixa)
 - Enunciado confuso ou mal formulado
 - Gabarito incorreto
+- Fato, data, número ou lei que você sabe estar errado, ou enunciado que se contradiz
+  (não reprove só porque o fato é recente ou você não o conhece)
 
 Aprove questões corretas, claras e bem formuladas. Seja criterioso mas justo.
 """

@@ -443,7 +443,7 @@ Regra unica em `back/quizzes/unicidade.py`, usada por tela, API, importacoes e I
 
 - **Simulado por edital (IA):** as questoes do banco vem da banca do edital e, para o que faltar, da banca Nexus (nome comecando com `NEXUS`). Questao de outra banca ou sem banca nunca entra; o que ainda faltar e gerado pela IA. CESPE e CEBRASPE contam como a mesma banca. Regra em `bancas_do_simulado()` (`back/quizzes/unicidade.py`).
 - **Simulado manual:** banca escolhida, banca Nexus ou sem banca.
-- **Atualidades:** quando o edital tem a disciplina (ou topico), a IA cria questoes novas com regras proprias (data de hoje, so fatos conhecidos, sempre com mes/ano). A IA nao consulta noticias.
+- **Atualidades:** a IA nao cria questoes dessa disciplina. Vem so do banco, com ano da prova dos ultimos 2 anos, da banca do edital e, para o que faltar, da banca Nexus (outra banca nao entra). Questao sem ano nao entra. Se faltar, o simulado nao e criado e a mensagem diz quantas cadastrar.
 
 ---
 
