@@ -270,6 +270,38 @@ class TestSemBancaRecebeBanca:
         q.refresh_from_db()
         assert q.banca == nexus
 
+    def test_sem_banca_concurso_e_ano_recebe_nexus_2026(self):
+        nexus = BancaFactory(name='NEXUSAI', sigla='NEXUS')
+        inep = BancaFactory(name='INSTITUTO ANÍSIO TEIXEIRA', sigla='INEP')
+        atualidades = DisciplineFactory(name='CONHECIMENTOS GERAIS E ATUALIDADES')
+        casos = [
+            (QuestionFactory(), (nexus, 'NEXUS', 2026)),
+            (QuestionFactory(discipline=atualidades), (nexus, 'NEXUS', None)),
+            (QuestionFactory(ano=2019), (nexus, '', 2019)),
+            (QuestionFactory(concurso='TJ-MA'), (nexus, 'TJ-MA', None)),
+            (QuestionFactory(text='ENEM 2025 | Questão 3 ...'), (inep, '', None)),
+            (QuestionFactory(banca=nexus), (nexus, '', None)),
+        ]
+        self._rodar()
+        for q, esperado in casos:
+            q.refresh_from_db()
+            assert (q.banca, q.concurso, q.ano) == esperado, q.text
+        detalhes = AuditLog.objects.get(user_name='Sistema').details
+        assert '1 com concurso NEXUS e ano 2026, 1 de Atualidades' in detalhes
+
+    def test_0054_so_fora_de_producao(self, monkeypatch, settings):
+        settings.DEBUG = False
+        migracao = importlib.import_module('quizzes.migrations.0054_concurso_e_ano_nexus')
+        q = QuestionFactory(banca=BancaFactory(name='NEXUSAI', sigla='NEXUS'))
+        monkeypatch.delenv('ENVIRONMENT', raising=False)
+        migracao.preencher(apps, None)
+        q.refresh_from_db()
+        assert (q.concurso, q.ano) == ('', None)
+        monkeypatch.setenv('ENVIRONMENT', 'homologation')
+        migracao.preencher(apps, None)
+        q.refresh_from_db()
+        assert (q.concurso, q.ano) == ('NEXUS', 2026)
+
     def test_ia_sem_banca_identificada(self):
         q = {'text': 'Questão sem banca?', 'banca': 'Não identificado',
              'options': [{'text': 'a', 'is_correct': True}, {'text': 'b'}]}

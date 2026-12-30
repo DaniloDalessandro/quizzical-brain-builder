@@ -4,7 +4,10 @@ Banca real só quando a origem mostra com segurança:
 - prova do ENEM (no concurso ou no começo do enunciado): INEP;
 - outra pergunta do mesmo concurso e ano tem banca, e é uma só: a mesma.
 As demais ficam com a banca do próprio sistema, NEXUSAI (confirmado por ele).
-A Auditoria registra quantas foram para cada banca.
+Quem também não tinha concurso nem ano recebe NEXUS e 2026 (Danilo, 30/12/2026).
+Em Atualidades o ano fica vazio: o simulado só usa as recentes, e 2026 faria uma
+questão antiga passar por nova.
+A Auditoria registra quantas foram para cada banca e quantas ganharam concurso e ano.
 """
 import re
 from collections import Counter, defaultdict
@@ -14,6 +17,7 @@ from django.db import migrations
 _ENEM_CONCURSO = re.compile(r'\bENEM\b', re.IGNORECASE)
 _ENEM_ENUNCIADO = re.compile(r'^\W*ENEM\W+(?:19|20)\d\d\b', re.IGNORECASE)
 _LOTE = 1000
+CONCURSO_NEXUS, ANO_NEXUS = 'NEXUS', 2026
 
 
 def _banca_nexus(apps):
@@ -29,6 +33,14 @@ def _banca_nexus(apps):
     if obj.deleted_at is not None:
         Banca._base_manager.filter(pk=obj.pk).update(deleted_at=None, is_active=True)
     return obj
+
+
+def preencher_concurso_e_ano(questoes):
+    """Só mexe nas que não têm concurso nem ano. Devolve (alteradas, sem ano por serem de Atualidades)."""
+    vazias = questoes.filter(concurso='', ano__isnull=True)
+    atualidades = vazias.filter(discipline__name__icontains='atualidade').update(concurso=CONCURSO_NEXUS)
+    # As de Atualidades já têm concurso aqui, então ficam fora
+    return atualidades + vazias.update(concurso=CONCURSO_NEXUS, ano=ANO_NEXUS), atualidades
 
 
 def preencher(apps, schema_editor):
@@ -67,12 +79,20 @@ def preencher(apps, schema_editor):
         destino[nexus.pk].append(pk)
 
     totais = Counter()
+    com_2026 = atualidades = 0
     for banca_id, pks in destino.items():
         for i in range(0, len(pks), _LOTE):
             totais[banca_id] += Question._base_manager.filter(pk__in=pks[i:i + _LOTE], banca__isnull=True).update(
                 banca_id=banca_id)
+            if nexus and banca_id == nexus.pk:
+                alteradas, sem_ano = preencher_concurso_e_ano(
+                    Question._base_manager.filter(pk__in=pks[i:i + _LOTE], banca_id=banca_id))
+                com_2026 += alteradas - sem_ano
+                atualidades += sem_ano
     nomes = dict(Banca._base_manager.filter(pk__in=totais).values_list('pk', 'name'))
     resumo = ', '.join(f'{nomes[pk]}: {n}' for pk, n in totais.most_common())
+    resumo += (f'. Também sem concurso e sem ano: {com_2026} com concurso {CONCURSO_NEXUS} e ano {ANO_NEXUS}, '
+               f'{atualidades} de Atualidades só com o concurso')
     AuditLog.objects.create(
         user_name='Sistema', action='question_updated', module='perguntas',
         details=f'Perguntas sem banca receberam uma. {resumo}',

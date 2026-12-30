@@ -434,7 +434,7 @@ Regra unica em `back/quizzes/unicidade.py`, usada por tela, API, importacoes e I
 
 - **Pergunta:** mesmo enunciado, sem diferenciar maiusculas nem espacos extras (acento conta). O gerador de simulados reaproveita a questao que ja existe; se ela estiver inativa ou tiver outro numero de alternativas, gera outra.
 - **Banca:** mesmo nome, sem diferenciar maiusculas, acentos nem espacos extras. A sigla tambem nao se repete no cadastro. Recadastrar uma banca excluida recupera a antiga. Codigo novo que cria banca deve chamar `achar_banca()` antes.
-- **Nenhuma pergunta sem banca:** a migracao `0053` deu banca as que nao tinham (INEP para ENEM, a do mesmo concurso e ano quando e uma so, NEXUSAI nas demais). Importacao e gerador com IA usam `banca_nexus()` quando a banca nao e identificada.
+- **Nenhuma pergunta sem banca:** a migracao `0053` deu banca as que nao tinham (INEP para ENEM, a do mesmo concurso e ano quando e uma so, NEXUSAI nas demais); as que tambem nao tinham concurso nem ano ficaram com concurso `NEXUS` e ano 2026 (em Atualidades o ano fica vazio, para questao antiga nao passar por recente). Importacao e gerador com IA usam `banca_nexus()` quando a banca nao e identificada.
 - A migracao `0051` uniu as bancas repetidas e mandou para a lixeira as perguntas repetidas (uma linha por item na Auditoria).
 
 ---
