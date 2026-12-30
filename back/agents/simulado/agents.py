@@ -1562,9 +1562,11 @@ def conferir_atualidades(ctx: AgentContext) -> None:
         needed = max(1, d.get('question_count') or 5)
         tem = len(ctx.bank_found.get(name) or [])
         if tem < needed:
+            banca = ctx.banca_sigla or ctx.banca_name
+            de_quem = f'da banca {banca} ou da NEXUS' if banca else 'da banca NEXUS'
             raise ValueError(
                 f'O edital pede {needed} questões de "{name}", mas o banco tem só {tem} que servem '
-                f'(prova de {_ano_minimo_atualidades()} em diante, com {ctx.num_alternativas} alternativas). '
+                f'({de_quem}, prova de {_ano_minimo_atualidades()} em diante, com {ctx.num_alternativas} alternativas). '
                 f'Cadastre mais {needed - tem} em Banco de Perguntas, com o ano da prova preenchido, e tente novamente.'
             )
 
@@ -1580,8 +1582,8 @@ class BankSearchAgent:
 
     Só entram questões da banca do edital e, para o que faltar, da banca Nexus
     (pedido do Danilo, 29/12/2026). De outra banca ou sem banca, nunca: o que
-    ainda faltar é gerado. Exceção: Atualidades, que não é gerada e, na falta das
-    duas, aceita outras bancas (sempre dos últimos anos).
+    ainda faltar é gerado. Atualidades segue as mesmas bancas (escolha do Danilo),
+    só dos últimos anos, e não é gerada: se faltar, conferir_atualidades() para.
 
     Toda questão encontrada passa pelo filtro de relevância: tem que casar com o
     conteúdo programático da disciplina e não citar outro município/órgão.
@@ -1618,7 +1620,7 @@ class BankSearchAgent:
                 ctx.bank_found[name] = []
                 continue
 
-            found = self._search_disc(name, topics, [*bancas, None] if atualidades else bancas, needed, used_ids,
+            found = self._search_disc(name, topics, bancas, needed, used_ids,
                                       n_alt=ctx.num_alternativas, lugares=lugares)
             used_ids.update(q.id for q in found)
             ctx.bank_found[name] = found
@@ -1648,7 +1650,7 @@ class BankSearchAgent:
         self,
         disc_name:  str,
         topics:     list[str],
-        bancas:     list[set | None] | None,   # em ordem de preferência; None = qualquer banca
+        bancas:     list[set] | None,   # em ordem de preferência; None = qualquer banca
         needed:     int,
         used_ids:   set,
         n_alt:      int = 5,
