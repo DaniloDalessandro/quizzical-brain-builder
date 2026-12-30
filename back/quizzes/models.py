@@ -6,6 +6,11 @@ from django.db.models import Max, Sum
 from django.utils import timezone
 from django.utils.text import slugify
 
+from .unicidade import (
+    BANCA_REPETIDA, CONSTRAINT_BANCA, CONSTRAINT_ENUNCIADO, ENUNCIADO_REPETIDO,
+    chave_enunciado, chave_nome,
+)
+
 
 def unique_slug(manager, text: str, max_length: int = 500, exclude_pk=None) -> str:
     """Slug a partir do texto, com sufixo -2, -3... se já existir."""
@@ -279,6 +284,14 @@ class Question(models.Model):
             models.Index(fields=['is_active', 'nature'], name='question_active_nature_idx'),
             # Filtro por tipo + ativo
             models.Index(fields=['type', 'is_active'], name='question_type_active_idx'),
+        ]
+        constraints = [
+            # Enunciado único entre as questões não excluídas (ver unicidade.py)
+            models.UniqueConstraint(
+                chave_enunciado(), name=CONSTRAINT_ENUNCIADO,
+                condition=models.Q(deleted_at__isnull=True),
+                violation_error_message=ENUNCIADO_REPETIDO,
+            ),
         ]
 
     def __str__(self):
@@ -616,13 +629,21 @@ class Banca(models.Model):
         ordering = ['name']
         verbose_name = 'Banca'
         verbose_name_plural = 'Bancas'
+        constraints = [
+            # Nome único sem diferenciar acentos, maiúsculas e espaços (ver unicidade.py)
+            models.UniqueConstraint(
+                chave_nome(), name=CONSTRAINT_BANCA,
+                condition=models.Q(deleted_at__isnull=True),
+                violation_error_message=BANCA_REPETIDA,
+            ),
+        ]
 
     def __str__(self):
         return self.name
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            self.slug = unique_slug(Banca.all_objects, self.name, max_length=100, exclude_pk=self.pk)
         super().save(*args, **kwargs)
 
     def soft_delete(self):

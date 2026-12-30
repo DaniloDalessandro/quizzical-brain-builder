@@ -540,7 +540,10 @@ export default function QuestionsAdminPage() {
       header: 'Banca',
       meta: {
         label: 'Banca', filterable: true, filterType: 'select' as const,
-        filterOptions: bancas.map(b => ({ value: b.id, label: b.sigla || b.name })),
+        filterOptions: [
+          { value: 'sem_banca', label: 'Sem banca' },
+          ...bancas.map(b => ({ value: b.id, label: b.sigla || b.name })),
+        ],
       },
       cell: ({ row }) => {
         const sigla = row.original.banca_sigla;

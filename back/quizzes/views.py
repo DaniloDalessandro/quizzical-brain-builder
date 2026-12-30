@@ -18,6 +18,7 @@ from .models import (
     Discipline, QuizNature, Participation, UserAnswer, Option, Tag, Banca, QuizInvite,
     Notification, UserQuizShortcut, GlobalNotice, GlobalNoticeDismiss, ScoringRule,
 )
+from .unicidade import COM_ACENTO, SEM_ACENTO
 from .serializers import (
     QuizSerializer, QuizCreateSerializer, QuizPatchSerializer,
     QuizLocalitySerializer, QuizLocalityInputSerializer,
@@ -598,12 +599,11 @@ def _erro_imagem(criada: bool):
     return Response({'detail': detalhe}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
-_COM_ACENTO = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ'
-_SEM_ACENTO = 'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN'
+_BANCA_NENHUMA = 'sem_banca'   # valor do filtro "Sem banca" na lista de perguntas
 
 
 def _sem_acento(texto: str) -> str:
-    return texto.translate(str.maketrans(_COM_ACENTO, _SEM_ACENTO)).lower()
+    return texto.translate(str.maketrans(COM_ACENTO, SEM_ACENTO)).lower()
 
 
 def _filtrar_texto_sem_acento(qs, busca: str):
@@ -611,7 +611,7 @@ def _filtrar_texto_sem_acento(qs, busca: str):
     from django.db.models import F, Func, TextField, Value
     from django.db.models.functions import Lower
     normalizado = Lower(Func(
-        F('text'), Value(_COM_ACENTO), Value(_SEM_ACENTO),
+        F('text'), Value(COM_ACENTO), Value(SEM_ACENTO),
         function='TRANSLATE', output_field=TextField(),
     ))
     return qs.annotate(_texto_norm=normalizado).filter(_texto_norm__contains=_sem_acento(busca))
@@ -653,7 +653,9 @@ class QuestionBankView(APIView):
             qs = qs.filter(nature_id=nature)
         if discipline:
             qs = qs.filter(discipline_id=discipline)
-        if banca:
+        if banca == _BANCA_NENHUMA:
+            qs = qs.filter(banca__isnull=True)
+        elif banca:
             qs = qs.filter(banca_id=banca)
         if tag:
             qs = qs.filter(tags__id=tag)
@@ -1273,7 +1275,8 @@ class ParticipationAnswerView(APIView):
         option_id   = request.data.get('option_id')
 
         try:
-            question = Question.objects.get(pk=question_id)
+            # Inclui as excluídas do banco: elas continuam nos simulados em que já estavam.
+            question = Question.all_objects.get(pk=question_id)
         except (Question.DoesNotExist, Exception):
             return Response({'detail': 'Questão não encontrada.'}, status=status.HTTP_404_NOT_FOUND)
 

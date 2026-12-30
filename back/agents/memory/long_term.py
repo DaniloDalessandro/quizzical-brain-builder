@@ -151,7 +151,7 @@ class LongTermMemory:
         # Busca embeddings de questões ativas da disciplina
         qs = (
             QuestionEmbedding.objects
-            .filter(question__is_active=True)
+            .filter(question__is_active=True, question__deleted_at__isnull=True)
             .filter(question__discipline__name__icontains=discipline)
             .exclude(question_id__in=exclude_ids)
             .select_related('question__discipline', 'question__banca')
