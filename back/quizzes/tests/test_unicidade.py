@@ -230,3 +230,52 @@ def test_pergunta_excluida_do_banco_continua_respondivel_no_simulado(api):
         {'question_id': str(q.pk), 'option_id': str(q.options.first().pk)}, format='json',
     )
     assert res.status_code == 200, res.data
+
+
+class TestSemBancaRecebeBanca:
+    @staticmethod
+    def _rodar():
+        importlib.import_module('quizzes.migrations.0053_questoes_sem_banca').preencher(apps, None)
+
+    def test_banca_da_origem_ou_nexus(self):
+        inep = BancaFactory(name='INSTITUTO ANÍSIO TEIXEIRA', sigla='INEP')
+        fcc, fgv = BancaFactory(name='FCC', sigla='FCC'), BancaFactory(name='FGV', sigla='FGV')
+        QuestionFactory(banca=fcc, concurso='TJ-MA', ano=2024)
+        QuestionFactory(banca=fcc, concurso='MISTO', ano=2024)
+        QuestionFactory(banca=fgv, concurso='MISTO', ano=2024)
+        casos = [
+            (QuestionFactory(concurso='ENEM 2025'), inep),
+            (QuestionFactory(text='ENEM 2025 | Dia 1 | Questão 3 ...'), inep),
+            (QuestionFactory(text='Sobre o ENEM, assinale a correta.'), None),
+            (QuestionFactory(concurso='TJ-MA', ano=2024), fcc),
+            (QuestionFactory(concurso='TJ-MA', ano=2019), None),
+            (QuestionFactory(concurso='MISTO', ano=2024), None),
+            (QuestionFactory(), None),
+        ]
+        excluida = QuestionFactory(deleted_at=timezone.now())
+        self._rodar()
+        nexus = Banca.objects.get(name='NEXUSAI')
+        for q, banca in casos:
+            q.refresh_from_db()
+            assert q.banca == (banca or nexus), q.text
+        assert not Question.objects.filter(banca__isnull=True).exists()
+        excluida.refresh_from_db()
+        assert excluida.banca is None
+        assert 'NEXUSAI: 4' in AuditLog.objects.get(user_name='Sistema').details
+
+    def test_usa_a_nexus_que_ja_existe(self):
+        nexus = BancaFactory(name='NEXUSAI', sigla='NEXUS')
+        q = QuestionFactory()
+        self._rodar()
+        q.refresh_from_db()
+        assert q.banca == nexus
+
+    def test_ia_sem_banca_identificada(self):
+        q = {'text': 'Questão sem banca?', 'banca': 'Não identificado',
+             'options': [{'text': 'a', 'is_correct': True}, {'text': 'b'}]}
+        pk = AiQuestionConfirmView()._save_question(q, AdminUserFactory())
+        assert Question.objects.get(pk=pk).banca.name == 'NEXUSAI'
+        gerada = AssemblerAgent._save_question(
+            {**q, 'text': 'Outra?'}, DisciplineFactory(), QuizNatureFactory(), None, AdminUserFactory())
+        assert gerada.banca.name == 'NEXUSAI'
+        assert Banca.objects.count() == 1
