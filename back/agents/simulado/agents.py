@@ -1755,7 +1755,9 @@ Regras para ATUALIDADES (hoje é {hoje}):
 - Crie questões novas sobre fatos e temas recentes de relevância nacional ou internacional: política,
   economia, sociedade, ciência, tecnologia, meio ambiente, saúde e cultura, dentro do conteúdo do edital
 - Use apenas fatos reais que você conhece com certeza. Nunca invente acontecimento, número, lei, data ou nome
-- Diga no enunciado o mês/ano ou o ano do fato. Não use "atual", "atualmente", "recentemente" ou "neste ano"
+- Situe o fato no tempo pelo ano, só quando tiver certeza dele. Mês, percentual, valor e placar de votação ficam
+  de fora se houver qualquer dúvida. Não use "atual", "atualmente", "recentemente" ou "neste ano"
+- Confira se o enunciado não se contradiz (ex.: dizer que um índice "subiu" e que "já vinha sendo mantido")
 - Não pergunte quem ocupa um cargo hoje nem o valor vigente de um índice: isso pode ter mudado
 - Na falta de fatos recentes seguros, cobre causas, conceitos e consequências de temas que seguem em debate
 """
@@ -2007,6 +2009,8 @@ Avalie cada questão e reprove se houver:
 - Distratores obviamente incorretos (qualidade baixa)
 - Enunciado confuso ou mal formulado
 - Gabarito incorreto
+- Fato, data, número ou lei que você sabe estar errado, ou enunciado que se contradiz
+  (não reprove só porque o fato é recente ou você não o conhece)
 
 Aprove questões corretas, claras e bem formuladas. Seja criterioso mas justo.
 """
