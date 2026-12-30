@@ -2824,7 +2824,7 @@ class AssemblerAgent:
         from django.utils.text import slugify as _slugify
         from quizzes.enunciado import remover_alternativas_do_enunciado
         from quizzes.models import Option, Question
-        from quizzes.unicidade import questoes_com_enunciado
+        from quizzes.unicidade import banca_nexus, questoes_com_enunciado
         # Enunciado nunca leva as alternativas (elas vão em Option).
         text = remover_alternativas_do_enunciado((q.get('text') or '').strip(), q.get('options') or [])
         if not text:
@@ -2846,7 +2846,7 @@ class AssemblerAgent:
             is_active  = True,
             nature     = nature_obj,
             discipline = disc_obj,
-            banca      = banca_obj,
+            banca      = banca_obj or banca_nexus(),
             created_by = user,
             updated_by = user,
         )

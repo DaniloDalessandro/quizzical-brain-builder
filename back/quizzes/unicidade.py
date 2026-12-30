@@ -125,6 +125,24 @@ def q_banca_nexus(prefixo='banca__'):
     return Q(**{f'{prefixo}name__istartswith': 'nexus'})
 
 
+def banca_nexus():
+    """
+    Banca do próprio sistema, para a questão sem banca conhecida: nenhuma fica
+    sem banca (pedido do Danilo, 29/12/2026). Recupera ou cria, se faltar.
+    """
+    from .models import Banca, ScoringRule
+    todas = Banca.all_objects.filter(q_banca_nexus(''))
+    obj = todas.filter(deleted_at__isnull=True).order_by('-is_active', 'created_at').first() or todas.first()
+    if obj is None:
+        return Banca.objects.create(
+            name='NEXUSAI', sigla=sigla_livre('NEXUS'),
+            scoring_rule=ScoringRule.objects.filter(name='Padrão').first(),
+        )
+    if obj.is_deleted:
+        obj.restore()
+    return obj
+
+
 def bancas_do_simulado(nome, sigla='') -> tuple[set, set]:
     """
     (ids da banca do edital, ids da banca Nexus): só destas saem as questões do
