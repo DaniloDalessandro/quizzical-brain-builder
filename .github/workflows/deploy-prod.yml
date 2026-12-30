@@ -210,7 +210,7 @@ jobs:
     steps:
       - name: Login Dokploy
         run: |
-          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+          HTTP=$(curl -s --connect-timeout 15 --max-time 60 --retry 8 --retry-delay 10 --retry-connrefused -o /dev/null -w "%{http_code}" \
             -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
             -H "Content-Type: application/json" \
             -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
@@ -268,7 +268,7 @@ jobs:
     steps:
       - name: Login Dokploy
         run: |
-          HTTP=$(curl -s -o /dev/null -w "%{http_code}" \
+          HTTP=$(curl -s --connect-timeout 15 --max-time 60 --retry 8 --retry-delay 10 --retry-connrefused -o /dev/null -w "%{http_code}" \
             -X POST "${{ secrets.DOKPLOY_URL }}/api/auth/sign-in/email" \
             -H "Content-Type: application/json" \
             -d "{\"email\":\"${{ secrets.DOKPLOY_EMAIL }}\",\"password\":\"${{ secrets.DOKPLOY_PASSWORD }}\"}" \
