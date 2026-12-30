@@ -335,6 +335,23 @@ class TestQuizValidate:
         assert resp.data["valid"] is True
         assert resp.data["disciplines"][0]["available"] == 2
 
+    def test_conta_questoes_da_banca_nexus(self, admin_client):
+        from .factories import BancaFactory
+        client, _ = admin_client
+        nature, disc = QuizNatureFactory(), DisciplineFactory()
+        banca = BancaFactory()
+        for b in (banca, BancaFactory(name="NEXUS IA"), BancaFactory(name="FCC")):
+            QuestionFactory(nature=nature, discipline=disc, banca=b)
+
+        resp = client.post("/api/simulados/validate/", {
+            "nature": str(nature.pk),
+            "banca": str(banca.pk),
+            "disciplines": [{"discipline_id": str(disc.pk), "question_count": 2}],
+        }, format="json")
+
+        assert resp.status_code == 200, resp.content
+        assert resp.data["disciplines"][0]["available"] == 2
+
     def test_falta_questao_retorna_invalido(self, admin_client):
         from .factories import BancaFactory
         client, _ = admin_client

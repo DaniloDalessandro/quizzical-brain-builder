@@ -105,7 +105,7 @@ class _PgVectorKB:
         topics:      list[str],
         needed:      int,
         exclude_ids: set,
-        banca_name:  str = '',
+        banca_ids:   set | None = None,
     ) -> list['Question']:
         from quizzes.models import Question
 
@@ -129,6 +129,8 @@ class _PgVectorKB:
                     .prefetch_related('options')
                     .get(id=qid, is_active=True)
                 )
+                if banca_ids is not None and q.banca_id not in banca_ids:
+                    continue
                 result.append(q)
                 seen.add(qid)
                 if len(result) >= needed:
@@ -195,7 +197,7 @@ class _CosineKB:
         topics:      list[str],
         needed:      int,
         exclude_ids: set,
-        banca_name:  str = '',
+        banca_ids:   set | None = None,
     ) -> list['Question']:
         if not self.available:
             return []
@@ -215,18 +217,19 @@ class _CosineKB:
             .exclude(question_id__in=exclude_ids)
             .select_related('question__discipline', 'question__banca')
             .prefetch_related('question__options')
-            .order_by('-score')[:min(needed * 10, 200)]
+            .order_by('-score')
         )
+        if banca_ids is not None:
+            qs = qs.filter(question__banca_id__in=banca_ids)
+        qs = qs[:min(needed * 10, 200)]
 
         scored: list[tuple[float, Any]] = []
         for rec in qs:
             vec = rec.vector_json
             if not vec:
                 continue
-            sim   = _cosine(query_vec, vec)
-            bonus = 0.2 if (banca_name and rec.question.banca
-                            and banca_name.lower() in rec.question.banca.name.lower()) else 0.0
-            scored.append((sim + bonus + (rec.score - 1.0) * 0.05, rec.question))
+            sim = _cosine(query_vec, vec)
+            scored.append((sim + (rec.score - 1.0) * 0.05, rec.question))
 
         scored.sort(key=lambda x: x[0], reverse=True)
         return [q for _, q in scored[:needed]]
@@ -289,9 +292,9 @@ class QuestionKnowledgeBase:
         topics:      list[str],
         needed:      int,
         exclude_ids: set,
-        banca_name:  str = '',
+        banca_ids:   set | None = None,
     ) -> list['Question']:
-        return self._backend.search(discipline, topics, needed, exclude_ids, banca_name)
+        return self._backend.search(discipline, topics, needed, exclude_ids, banca_ids)
 
     def index_question(self, question: 'Question') -> None:
         self._backend.index_question(question)

@@ -213,7 +213,7 @@ class TestBuscaNoBancoNaoMisturaDisciplinas:
         found = A.BankSearchAgent()._search_disc(
             'Raciocínio Lógico-Matemático',
             ['Sequências lógicas e numéricas', 'Estruturas lógicas e argumentação'],
-            '', needed=3, used_ids=set(), n_alt=4,     # as factories criam 4 alternativas
+            None, needed=3, used_ids=set(), n_alt=4,     # as factories criam 4 alternativas
         )
         assert [q.id for q in found] == [certa.id]
 
@@ -225,7 +225,7 @@ class TestBuscaNoBancoNaoMisturaDisciplinas:
                         text='Observe as sequências lógicas e numéricas abaixo e identifique o padrão.')
         found = A.BankSearchAgent()._search_disc(
             'Raciocínio Lógico-Matemático', ['Sequências lógicas e numéricas'],
-            '', needed=3, used_ids=set(), n_alt=5,     # questão tem 4, edital pede 5
+            None, needed=3, used_ids=set(), n_alt=5,     # questão tem 4, edital pede 5
         )
         assert found == []
 
@@ -234,7 +234,7 @@ class TestBuscaNoBancoNaoMisturaDisciplinas:
 
         QuestionFactory(text='Pergunta sobre licitação de outra área qualquer do banco')
         found = A.BankSearchAgent()._search_disc(
-            'Conhecimentos Específicos', ['Lei de licitação 14.133'], '', needed=5, used_ids=set(),
+            'Conhecimentos Específicos', ['Lei de licitação 14.133'], None, needed=5, used_ids=set(),
         )
         assert found == []
 

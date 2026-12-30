@@ -141,7 +141,7 @@ class TestBankSearchFiltra:
         n_alt = bom.options.count()
         topicos = TestRelevanciaDoBanco.TOPICOS_CONTABEIS
         achadas = A.BankSearchAgent()._search_disc(
-            'Conhecimentos Específicos', topicos, '', 5, set(), n_alt=n_alt,
+            'Conhecimentos Específicos', topicos, None, 5, set(), n_alt=n_alt,
             lugares='Prefeitura de São José dos Campos')
         assert [q.id for q in achadas] == [bom.id]
 
@@ -212,7 +212,7 @@ class TestRetesteBanco:
         bom = QuestionFactory(discipline=ce, text='Na redação oficial, o ofício e o memorando seguem o padrão do atendimento ao público e do protocolo.')
         QuestionFactory(discipline=rlm, text='Na redação oficial, o ofício e o memorando têm sequência lógica de protocolo e atendimento ao público.')
         achadas = A.BankSearchAgent()._search_disc(
-            'Conhecimentos Específicos', topicos, '', 5, set(), n_alt=bom.options.count())
+            'Conhecimentos Específicos', topicos, None, 5, set(), n_alt=bom.options.count())
         assert [q.id for q in achadas] == [bom.id]
 
     def test_disciplina_com_hifen_reaproveita(self):
@@ -259,7 +259,7 @@ class TestReteste2Banco:
         topicos = ['Lei 4.320: receita e despesa orçamentária, empenho, liquidação, restos a pagar',
                    'Balanço patrimonial do setor público: ativo e passivo circulante']
         achadas = A.BankSearchAgent()._search_disc(
-            'Contabilidade Pública', topicos, '', 4, set(), n_alt=qs[0].options.count())
+            'Contabilidade Pública', topicos, None, 4, set(), n_alt=qs[0].options.count())
         com_lei = [q for q in achadas if '4.320' in q.text]
         assert len(com_lei) == 2
         assert qs[3] in achadas
