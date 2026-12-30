@@ -32,7 +32,7 @@ from rest_framework.views import APIView
 from accounts.permissions import perm_required
 
 from .models import Banca, Discipline, Option, Question, QuizNature, ScoringRule, Tag
-from .unicidade import CONSTRAINT_ENUNCIADO, achar_banca, questoes_com_enunciado, sigla_livre, sigla_no_nome
+from .unicidade import CONSTRAINT_ENUNCIADO, achar_banca, banca_nexus, questoes_com_enunciado, sigla_livre, sigla_no_nome
 
 # ─── Armazenamento de jobs no Redis ──────────────────────────────────────────
 
@@ -1567,7 +1567,7 @@ class AiQuestionConfirmView(APIView):
 
         discipline = self._get_or_create_discipline(q.get('discipline', ''))
         nature     = self._get_or_create_nature(q.get('nature', ''))
-        banca      = self._get_or_create_banca(q.get('banca', ''))
+        banca      = self._get_or_create_banca(q.get('banca', '')) or banca_nexus()
 
         tag_objs = [
             t for name in (q.get('tags') or [])
