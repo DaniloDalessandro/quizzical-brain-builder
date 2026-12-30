@@ -251,6 +251,7 @@ class TestSemMarkdown:
         assert q['justification'].startswith('“parassintética”')
 
 
+@pytest.mark.django_db
 class TestTotalExatoDoEdital:
     """Danilo (06/12/2026): o simulado tem que ter SEMPRE o nº de questões do edital por disciplina."""
 

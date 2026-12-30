@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 from django.conf import settings as django_settings
 from django.core.cache import cache
 from django.core.files.base import ContentFile
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from quizzes.enunciado import remover_alternativas_do_enunciado
@@ -31,6 +32,7 @@ from rest_framework.views import APIView
 from accounts.permissions import perm_required
 
 from .models import Banca, Discipline, Option, Question, QuizNature, ScoringRule, Tag
+from .unicidade import CONSTRAINT_ENUNCIADO, achar_banca, questoes_com_enunciado, sigla_livre, sigla_no_nome
 
 # ─── Armazenamento de jobs no Redis ──────────────────────────────────────────
 
@@ -1444,6 +1446,9 @@ class AiQuestionImportStatusView(APIView):
         return Response(serializable)
 
 
+_QUESTAO_DUPLICADA = 'Questão duplicada: já existe no banco uma questão com texto idêntico.'
+
+
 class AiQuestionConfirmView(APIView):
     """POST /api/simulados/questions/ai/confirm/"""
     permission_classes = [perm_required('use_ai_questions')]
@@ -1466,8 +1471,15 @@ class AiQuestionConfirmView(APIView):
             if q.get('userStatus') == 'removed' or q.get('status') == 'removed':
                 continue
             try:
-                qid = self._save_question(q, request.user, job_images)
+                with transaction.atomic():
+                    qid = self._save_question(q, request.user, job_images)
                 saved.append(qid)
+            except IntegrityError as exc:
+                logger.warning('ai_confirm_integridade: %s', exc)
+                errors.append({
+                    'number': q.get('number'),
+                    'error': _QUESTAO_DUPLICADA if CONSTRAINT_ENUNCIADO in str(exc) else 'Não foi possível salvar a questão.',
+                })
             except Exception as exc:
                 errors.append({'number': q.get('number'), 'error': str(exc)})
 
@@ -1517,13 +1529,16 @@ class AiQuestionConfirmView(APIView):
         name = (name or '').strip()
         if not name or name.lower() == 'não identificado':
             return None
-        obj = Banca.all_objects.filter(name__iexact=name).first()
+        name = ' '.join(name.split())
+        obj = achar_banca(name)
         if obj:
+            if obj.is_deleted:
+                obj.restore()
             return obj
-        # Deriva sigla da primeira parte do nome (antes de / ou espaço, max 20 chars)
-        sigla = name.split('/')[0].split(' ')[0][:20]
+        # Sigla escrita no nome ou a primeira parte dele (antes de / ou espaço, max 20 chars)
+        sigla = sigla_livre(sigla_no_nome(name) or name.split('/')[0].split(' ')[0])
         scoring_rule = AiQuestionConfirmView._get_default_scoring_rule()
-        return Banca.objects.create(name=name, slug=slugify(name), sigla=sigla, scoring_rule=scoring_rule)
+        return Banca.objects.create(name=name, sigla=sigla, scoring_rule=scoring_rule)
 
     @staticmethod
     def _get_or_create_tag(name: str) -> Tag | None:
@@ -1543,9 +1558,8 @@ class AiQuestionConfirmView(APIView):
         if not text:
             raise ValueError('Enunciado vazio.')
 
-        # Verifica duplicata por texto exato (case-insensitive)
-        if Question.all_objects.filter(text__iexact=text).exists():
-            raise ValueError('Questão duplicada: já existe no banco uma questão com texto idêntico.')
+        if questoes_com_enunciado(text, Question.all_objects.all()).exists():
+            raise ValueError(_QUESTAO_DUPLICADA)
 
         q_type = q.get('type', 'multiple_choice')
         if q_type not in self._VALID_TYPES:

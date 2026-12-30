@@ -1749,8 +1749,12 @@ def _sem_markdown(texto: str) -> str:
 def _limpar_questao_banco(question) -> None:
     """Questão do banco salva antes da limpeza de markdown: tira os ** no próprio registro."""
     if '**' in (question.text or '') or '__' in (question.text or ''):
-        question.text = _sem_markdown(question.text)
-        question.save(update_fields=['text'])
+        from quizzes.unicidade import questoes_com_enunciado
+        limpo = _sem_markdown(question.text)
+        # Sem os ** pode ficar igual a outra questão do banco: aí o texto fica como está.
+        if not questoes_com_enunciado(limpo).exclude(pk=question.pk).exists():
+            question.text = limpo
+            question.save(update_fields=['text'])
     for o in question.options.all():
         if '**' in (o.text or '') or '__' in (o.text or ''):
             o.text = _sem_markdown(o.text)[:500]
@@ -2071,6 +2075,23 @@ def _texto_chave(texto) -> str:
     return ' '.join((texto or '').lower().split())
 
 
+def _enunciado_ocupado(q) -> bool:
+    """
+    O enunciado gerado já está no banco numa questão que não serve para este
+    simulado (inativa ou com outro nº de alternativas). Como o enunciado é único,
+    a gerada não pode ser salva: conta como falta e outra é gerada no lugar.
+    """
+    from quizzes.enunciado import remover_alternativas_do_enunciado
+    from quizzes.unicidade import questoes_com_enunciado
+    q = q if isinstance(q, dict) else q.model_dump()
+    opcoes = q.get('options') or []
+    texto = remover_alternativas_do_enunciado((q.get('text') or '').strip(), opcoes)
+    existente = questoes_com_enunciado(texto).prefetch_related('options').first()
+    return existente is not None and not (
+        existente.is_active and len(existente.options.all()) == len(opcoes)
+    )
+
+
 def deduplicar(ctx: AgentContext) -> None:
     """
     Tira o que o montador descartaria, para a contagem de faltas bater com o que
@@ -2099,7 +2120,7 @@ def deduplicar(ctx: AgentContext) -> None:
         geradas = []
         for q in ctx.validated.get(name) or []:
             chave = _texto_chave(q.get('text') if isinstance(q, dict) else getattr(q, 'text', ''))
-            if not chave or chave in vistos_txt:
+            if not chave or chave in vistos_txt or _enunciado_ocupado(q):
                 continue
             vistos_txt.add(chave)
             geradas.append(q)
@@ -2626,16 +2647,13 @@ class AssemblerAgent:
     @classmethod
     def _get_or_create_banca(cls, name: str, sigla: str, slugify_fn):
         from quizzes.models import Banca, ScoringRule
+        from quizzes.unicidade import achar_banca, sigla_livre
         name = nome_banca_curto(name, sigla)
         if not name or name.lower() in ('não identificado', 'n/a', ''):
             return None
 
-        # 1. Busca exata (case-insensitive)
-        obj = Banca.all_objects.filter(name__iexact=name).first()
-
-        # 2. Busca por sigla (se fornecida e sem match exato)
-        if not obj and sigla:
-            obj = Banca.all_objects.filter(sigla__iexact=sigla.strip()).first()
+        # Busca pelo nome e, sem resultado, pela sigla (ver quizzes/unicidade.py)
+        obj = achar_banca(name, sigla)
 
         if obj:
             campos = []
@@ -2651,7 +2669,7 @@ class AssemblerAgent:
                 obj.save(update_fields=campos)
             return obj
 
-        # 4. Cria nova banca com sigla derivada e regra Padrão
+        # Cria nova banca com sigla derivada e regra Padrão
         effective_sigla = (sigla or '').strip()[:20]
         if not effective_sigla:
             effective_sigla = cls._derive_sigla(name)
@@ -2661,7 +2679,7 @@ class AssemblerAgent:
         return Banca.objects.create(
             name         = name,
             slug         = slug,
-            sigla        = effective_sigla,
+            sigla        = sigla_livre(effective_sigla),
             scoring_rule = default_rule,
         )
 
@@ -2722,20 +2740,21 @@ class AssemblerAgent:
         from django.utils.text import slugify as _slugify
         from quizzes.enunciado import remover_alternativas_do_enunciado
         from quizzes.models import Option, Question
+        from quizzes.unicidade import questoes_com_enunciado
         # Enunciado nunca leva as alternativas (elas vão em Option).
         text = remover_alternativas_do_enunciado((q.get('text') or '').strip(), q.get('options') or [])
         if not text:
             return None
-        existente = (Question.objects.filter(text__iexact=text, is_active=True)
-                     .prefetch_related('options').first())
+        existente = questoes_com_enunciado(text).prefetch_related('options').first()
         if existente:
             # Mesma questão já está no banco: reaproveita (antes voltava None e a
-            # disciplina ficava com menos questões que o edital)
-            # Com outro nº de alternativas (ex.: 5 de um edital antigo contra 4 deste),
-            # cria uma questão nova em vez de perder a vaga.
+            # disciplina ficava com menos questões que o edital). Inativa ou com outro
+            # nº de alternativas não serve, e o enunciado não se repete no banco:
+            # deduplicar() já tirou esses casos e o GapFiller gerou outra no lugar.
             n_opts = len((q.get('options') or []))
-            if len(existente.options.all()) == n_opts:
+            if existente.is_active and len(existente.options.all()) == n_opts:
                 return existente
+            return None
         question = Question.objects.create(
             text       = text,
             type       = 'multiple_choice',

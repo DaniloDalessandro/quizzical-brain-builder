@@ -419,11 +419,22 @@ Colunas: `enunciado | formato | tipo | disciplina | banca | concurso | ano | tag
 
 - **Permissao:** `add_question` em todas as rotas; `criar_faltantes` exige tambem `manage_catalog`. Tipo inexistente e sempre erro.
 - **Regras:** `QuestionImportSerializer` herda do serializer do cadastro manual. Regra nova de questao entra em `QuestionCreateSerializer` e vale para os dois.
+- **Banca:** achada pelo nome ou pela sigla cadastrada (`FGV`), para nao criar banca repetida.
 - **Gravacao:** uma transacao, `bulk_create` e trava no Postgres (uma importacao por vez). A `chave` (UUID gerado pela tela) impede duplicar em clique duplo ou reenvio.
 - **`bulk_create` nao dispara signals:** a CAIXA ALTA do `concurso` e aplicada no codigo e a auditoria registra uma linha por importacao, nao por questao.
 - **Multipla Escolha:** 4 ou 5 alternativas. Com 4, `alternativa_e` fica vazia (ou a coluna nem existe) e `correta` vai de A a D; no `.json`, a lista tem 4 itens.
 - **Verdadeiro / Falso:** alternativas vazias; `correta` A = Verdadeiro, B = Falso.
 - **Codigo:** `back/quizzes/importacao_arquivos.py` (leitura), `importacao_questoes.py` (validacao e gravacao), `importacao_views.py` (API) e `front/src/components/admin/ImportarQuestoesDialog.tsx`.
+
+---
+
+## Bancas e perguntas unicas
+
+Regra unica em `back/quizzes/unicidade.py`, usada por tela, API, importacoes e IA, e garantida pelo banco (constraints `question_enunciado_unico` e `banca_nome_unico`, so entre registros nao excluidos):
+
+- **Pergunta:** mesmo enunciado, sem diferenciar maiusculas nem espacos extras (acento conta). O gerador de simulados reaproveita a questao que ja existe; se ela estiver inativa ou tiver outro numero de alternativas, gera outra.
+- **Banca:** mesmo nome, sem diferenciar maiusculas, acentos nem espacos extras. A sigla tambem nao se repete no cadastro. Recadastrar uma banca excluida recupera a antiga. Codigo novo que cria banca deve chamar `achar_banca()` antes.
+- A migracao `0051` uniu as bancas repetidas e mandou para a lixeira as perguntas repetidas (uma linha por item na Auditoria).
 
 ---
 

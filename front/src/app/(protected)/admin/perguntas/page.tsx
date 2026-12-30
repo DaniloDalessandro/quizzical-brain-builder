@@ -177,11 +177,12 @@ export default function QuestionsAdminPage() {
   const [deleting,     setDeleting]     = useState(false);
 
   const { columnVisibility, setColumnVisibility } = useColumnVisibility(
-    'admin-questions-v2',
+    'admin-questions-v3',
     ['text', 'type', 'nature_name', 'discipline_name', 'banca_name', 'concurso', 'ano', 'has_image', 'tags', 'is_active', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
-    ['created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
-    7,
-    ['is_active', 'banca_name', 'has_image'],
+    // Ocultas por padrão: Formato, Possui Imagem e Status a pedido do Danilo (29/12/2026)
+    ['type', 'has_image', 'is_active', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name'],
+    4,
+    ['banca_name'],
   );
 
   /* ─── Fetch ──────────────────────────────────────────────── */
@@ -540,7 +541,10 @@ export default function QuestionsAdminPage() {
       header: 'Banca',
       meta: {
         label: 'Banca', filterable: true, filterType: 'select' as const,
-        filterOptions: bancas.map(b => ({ value: b.id, label: b.sigla || b.name })),
+        filterOptions: [
+          { value: 'sem_banca', label: 'Sem banca' },
+          ...bancas.map(b => ({ value: b.id, label: b.sigla || b.name })),
+        ],
       },
       cell: ({ row }) => {
         const sigla = row.original.banca_sigla;

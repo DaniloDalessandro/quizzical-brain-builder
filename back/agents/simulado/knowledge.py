@@ -211,7 +211,7 @@ class _CosineKB:
 
         qs = (
             QuestionEmbedding.objects
-            .filter(question__is_active=True, question__discipline__name__icontains=discipline)
+            .filter(question__is_active=True, question__deleted_at__isnull=True, question__discipline__name__icontains=discipline)
             .exclude(question_id__in=exclude_ids)
             .select_related('question__discipline', 'question__banca')
             .prefetch_related('question__options')

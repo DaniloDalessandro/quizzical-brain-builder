@@ -1,8 +1,27 @@
+from contextlib import contextmanager
+
 from rest_framework import serializers
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 from .models import Quiz, Question, Option, Discipline, QuizNature, QuizQuestion, QuizDiscipline, QuizLocality, Tag, Banca, QuizInvite, Notification, UserQuizShortcut, GlobalNotice, ScoringRule
 from .enunciado import remover_alternativas_do_enunciado
+from .unicidade import (
+    BANCA_REPETIDA, CONSTRAINT_BANCA, CONSTRAINT_ENUNCIADO, ENUNCIADO_REPETIDO,
+    bancas_com_nome, bancas_com_sigla, questoes_com_enunciado,
+)
+
+
+@contextmanager
+def _repetido_vira_erro(constraint, campo, mensagem):
+    """Dois cadastros iguais ao mesmo tempo: o banco barra o segundo com HTTP 400, não 500."""
+    try:
+        with transaction.atomic():
+            yield
+    except IntegrityError as exc:
+        if constraint not in str(exc):
+            raise
+        raise serializers.ValidationError({campo: [mensagem]}) from exc
 
 
 # ─── Option ───────────────────────────────────────────────────────────────────
@@ -123,16 +142,22 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f'Informe um ano entre 1950 e {limite}.')
         return value
 
-    def validate_text(self, value):
-        text = value.strip()
-        qs = Question.objects.filter(text__iexact=text)
-        # Em edição (update), exclui a instância atual da verificação
-        instance = getattr(self, 'instance', None)
-        if instance:
-            qs = qs.exclude(pk=instance.pk)
-        if qs.exists():
-            raise serializers.ValidationError('Já existe uma questão com este enunciado no banco.')
-        return text
+    def validate(self, attrs):
+        # O enunciado é comparado já sem as alternativas, como será salvo.
+        if 'text' in attrs or 'options' in attrs:
+            instance = getattr(self, 'instance', None)
+            opcoes = attrs.get('options')
+            if opcoes is None:
+                opcoes = list(instance.options.all()) if instance else []
+            texto = attrs['text'] if 'text' in attrs else getattr(instance, 'text', '')
+            texto = remover_alternativas_do_enunciado(texto.strip(), opcoes)
+            qs = questoes_com_enunciado(texto)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'text': [ENUNCIADO_REPETIDO]})
+            attrs['text'] = texto
+        return attrs
 
     @staticmethod
     def _campos_opcao(opt, i):
@@ -147,8 +172,8 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         tags_data    = validated_data.pop('tags', [])
         validated_data.pop('remover_imagem', None)
         validated_data['points'] = 1
-        validated_data['text'] = remover_alternativas_do_enunciado(validated_data.get('text', ''), options_data)
-        question = Question.objects.create(**validated_data)
+        with _repetido_vira_erro(CONSTRAINT_ENUNCIADO, 'text', ENUNCIADO_REPETIDO):
+            question = Question.objects.create(**validated_data)
         question.tags.set(tags_data)
         for i, opt in enumerate(options_data):
             Option.objects.create(question=question, **self._campos_opcao(opt, i))
@@ -160,13 +185,10 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
         if validated_data.pop('remover_imagem', False) and instance.image:
             instance.image = None
         validated_data['points'] = 1
-        opcoes = options_data if options_data is not None else list(instance.options.all())
-        validated_data['text'] = remover_alternativas_do_enunciado(
-            validated_data.get('text', instance.text), opcoes,
-        )
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        instance.save()
+        with _repetido_vira_erro(CONSTRAINT_ENUNCIADO, 'text', ENUNCIADO_REPETIDO):
+            instance.save()
         if tags_data is not None:
             instance.tags.set(tags_data)
         if options_data is not None:
@@ -226,9 +248,6 @@ class QuestionImportSerializer(QuestionCreateSerializer):
             'ano':      {'required': True, 'allow_null': False},
         }
 
-    def validate_text(self, value):
-        return value.strip()
-
     def validate(self, attrs):
         opcoes = attrs['options']
         if attrs['type'] == 'multiple_choice' and len(opcoes) not in self.TOTAIS_ALTERNATIVAS:
@@ -238,7 +257,7 @@ class QuestionImportSerializer(QuestionCreateSerializer):
             raise serializers.ValidationError({'options': 'As alternativas precisam ser diferentes entre si.'})
         if sum(1 for o in opcoes if o.get('is_correct')) != 1:
             raise serializers.ValidationError({'options': 'Marque exatamente uma alternativa como correta.'})
-        attrs['text'] = remover_alternativas_do_enunciado(attrs['text'], opcoes)
+        attrs['text'] = remover_alternativas_do_enunciado(attrs['text'].strip(), opcoes)
         return attrs
 
 
@@ -627,20 +646,53 @@ class BancaSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {
             'sigla': {'required': True, 'allow_blank': False},
+            'name':  {'validators': []},   # validate_name cobre, com mensagem em português
         }
 
     def validate_name(self, value):
-        qs = Banca.objects.filter(name__iexact=value.strip())
+        value = ' '.join(value.split())
+        qs = bancas_com_nome(value)
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
-            raise serializers.ValidationError('Já existe uma banca com este nome.')
-        return value.strip()
+            raise serializers.ValidationError(BANCA_REPETIDA)
+        if self.instance and Banca.all_objects.filter(
+            name=value.upper(), deleted_at__isnull=False,
+        ).exclude(pk=self.instance.pk).exists():
+            # No cadastro novo a excluída é recuperada (create); aqui não dá para ter as duas.
+            raise serializers.ValidationError('Este nome é de uma banca excluída. Use outro nome.')
+        return value
 
     def validate_sigla(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError('A sigla é obrigatória.')
-        return value.strip().upper()
+        value = ' '.join(value.split()).upper()
+        if self.instance and self.instance.sigla == value:
+            return value
+        qs = bancas_com_sigla(value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        outra = qs.first()
+        if outra:
+            raise serializers.ValidationError(f'A sigla {value} já é usada pela banca "{outra.name}".')
+        return value
+
+    def create(self, validated_data):
+        with _repetido_vira_erro(CONSTRAINT_BANCA, 'name', BANCA_REPETIDA):
+            # O nome é único até entre as excluídas: recadastrar recupera a antiga.
+            excluida = bancas_com_nome(
+                validated_data['name'], Banca.all_objects.filter(deleted_at__isnull=False),
+            ).order_by('-deleted_at').first()
+            if excluida is None:
+                return super().create(validated_data)
+            excluida.deleted_at = None
+            excluida.is_active = True
+            autor = validated_data.pop('created_by', None)
+            return super().update(excluida, {**validated_data, 'updated_by': autor})
+
+    def update(self, instance, validated_data):
+        with _repetido_vira_erro(CONSTRAINT_BANCA, 'name', BANCA_REPETIDA):
+            return super().update(instance, validated_data)
 
     def get_created_by_name(self, obj):
         if obj.created_by:
