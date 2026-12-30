@@ -1533,14 +1533,57 @@ def _lugares_do_edital(ctx: AgentContext) -> str:
     ]))
 
 
+def _bancas_do_simulado(ctx: AgentContext) -> tuple[set, set]:
+    from quizzes.unicidade import bancas_do_simulado
+    return bancas_do_simulado(ctx.banca_name, ctx.banca_sigla)
+
+
+# Atualidades vem só do banco, com prova dos últimos 2 anos (pedido do Danilo,
+# 29/12/2026): a IA errava datas e números dos fatos recentes.
+_ANOS_ATUALIDADES = 2
+
+
+def disciplina_atualidades(nome: str) -> bool:
+    """'Atualidades', 'Conhecimentos Gerais e Atualidades', 'Atualidades / Cultura'..."""
+    return 'atualidade' in _norm_nome(nome)
+
+
+def _ano_minimo_atualidades() -> int:
+    from django.utils import timezone
+    return timezone.localdate().year - _ANOS_ATUALIDADES
+
+
+def conferir_atualidades(ctx: AgentContext) -> None:
+    """Falta questão recente de Atualidades: para antes de gerar o resto, dizendo o que cadastrar."""
+    for d in ctx.disciplines:
+        name = (d.get('name') or '').strip()
+        if not disciplina_atualidades(name):
+            continue
+        needed = max(1, d.get('question_count') or 5)
+        tem = len(ctx.bank_found.get(name) or [])
+        if tem < needed:
+            banca = ctx.banca_sigla or ctx.banca_name
+            de_quem = f'da banca {banca} ou da NEXUS' if banca else 'da banca NEXUS'
+            raise ValueError(
+                f'O edital pede {needed} questões de "{name}", mas o banco tem só {tem} que servem '
+                f'({de_quem}, prova de {_ano_minimo_atualidades()} em diante, com {ctx.num_alternativas} alternativas). '
+                f'Cadastre mais {needed - tem} em Banco de Perguntas, com o ano da prova preenchido, e tente novamente.'
+            )
+
+
 class BankSearchAgent:
     """
     Agente 7 - Busca questões no banco existente.
 
     Estratégia (ordem de qualidade):
       1. RAG via QuestionKnowledgeBase (PgVector ou coseno)
-      2. ORM por disciplina + banca preferida
+      2. ORM por disciplina
       3. ORM por palavras-chave dos tópicos
+
+    Só entram questões da banca do edital e, para o que faltar, da banca Nexus
+    (pedido do Danilo, 29/12/2026). De outra banca ou sem banca, nunca: o que
+    ainda faltar é gerado. Atualidades segue as mesmas bancas (escolha do Danilo),
+    só dos últimos anos, e não é gerada: se faltar, conferir_atualidades() para.
 
     Toda questão encontrada passa pelo filtro de relevância: tem que casar com o
     conteúdo programático da disciplina e não citar outro município/órgão.
@@ -1560,6 +1603,7 @@ class BankSearchAgent:
     def run(self, ctx: AgentContext) -> AgentContext:
         used_ids: set = set()
         lugares = _lugares_do_edital(ctx)
+        bancas  = list(_bancas_do_simulado(ctx))
 
         for disc in ctx.disciplines:
             name   = (disc.get('name') or '').strip()
@@ -1569,19 +1613,21 @@ class BankSearchAgent:
             # Genérica ("Conhecimentos Específicos"): o nome é igual para todos os
             # cargos e o banco trazia contabilidade para Agente Administrativo
             # (reteste 2, 07/12/2026). Essas questões são sempre geradas.
-            if disciplina_local(name, lugares) or disciplina_generica(name):
+            atualidades = disciplina_atualidades(name)
+            if not atualidades and (disciplina_local(name, lugares) or disciplina_generica(name)):
                 log.info('bank_search_pulado', job_id=ctx.job_id, discipline=name,
                          motivo='local' if disciplina_local(name, lugares) else 'generica')
                 ctx.bank_found[name] = []
                 continue
 
-            found = self._search_disc(name, topics, ctx.banca_name, needed, used_ids,
+            found = self._search_disc(name, topics, bancas, needed, used_ids,
                                       n_alt=ctx.num_alternativas, lugares=lugares)
             used_ids.update(q.id for q in found)
             ctx.bank_found[name] = found
 
         total = sum(len(v) for v in ctx.bank_found.values())
         log.info('bank_search_done', job_id=ctx.job_id, found=total,
+                 da_banca_nexus=sum(q.banca_id in bancas[1] for v in ctx.bank_found.values() for q in v),
                  needed=ctx.total_needed, gap=ctx.gap)
         return ctx
 
@@ -1592,6 +1638,9 @@ class BankSearchAgent:
             return False
         if not mesma_disciplina_do_banco(disc_name, _nome_disciplina(q)):
             return False
+        if disciplina_atualidades(disc_name):
+            # Fato recente não repete as palavras do conteúdo programático ("política, economia...")
+            return True
         if disciplina_generica(disc_name):
             # "Conhecimentos Específicos" de outro cargo: só com conteúdo bem parecido
             return questao_relevante(texto, disc_name, topics, minimo=3)
@@ -1601,7 +1650,7 @@ class BankSearchAgent:
         self,
         disc_name:  str,
         topics:     list[str],
-        banca_name: str,
+        bancas:     list[set] | None,   # em ordem de preferência; None = qualquer banca
         needed:     int,
         used_ids:   set,
         n_alt:      int = 5,
@@ -1652,46 +1701,54 @@ class BankSearchAgent:
                 .prefetch_related('options', 'tags')
             )
 
-        # 1. RAG via Knowledge Base (PgVector ou coseno)
-        if self._kb and self._kb.available:
-            semantic = self._kb.search(
-                discipline  = disc_name,
-                topics      = topics,
-                needed      = pool,
-                exclude_ids = found_ids,
-                banca_name  = banca_name,
-            )
-            adicionar([q for q in semantic if len(q.options.all()) == n_alt])
-
         # Disciplina genérica ("Conhecimentos Específicos"): o nome casa com
         # questões de qualquer cargo, então só a busca por tópicos vale.
         por_nome = not disciplina_generica(disc_name)
 
-        # 2. ORM - mesma banca
-        if por_nome and len(results) < needed and banca_name and \
-                banca_name.lower() not in ('não identificado', 'n/a', ''):
-            adicionar(_qs(Q(discipline__name__icontains=disc_name, banca__name__icontains=banca_name))[:pool])
-
-        # 3. ORM - qualquer questão da disciplina
-        if por_nome and len(results) < needed:
-            adicionar(_qs(Q(discipline__name__icontains=disc_name))[:pool])
-
-        # 4. Palavras-chave dos tópicos - só em disciplinas com nome parecido
+        # Palavras-chave dos tópicos - só em disciplinas com nome parecido
         # (em genéricas, em qualquer disciplina: o filtro de relevância decide).
         # Sem esse filtro a busca varria o banco inteiro: em HML, "Raciocínio
         # Lógico-Matemático" puxou questões de Python ("estruturas", "sequências").
         disc_q = Q()
         for word in _disc_words(disc_name):
             disc_q |= Q(discipline__name__icontains=word)
-        if len(results) < needed and topics and (disc_q or not por_nome):
-            topic_q = Q()
-            for topic in topics[:10]:
-                words = [w for w in re.split(r'\W+', topic) if len(w) > 3][:4]
-                for word in words:
+        topic_q = Q()
+        if disc_q or not por_nome:
+            for topic in (topics or [])[:10]:
+                for word in [w for w in re.split(r'\W+', topic) if len(w) > 3][:4]:
                     topic_q |= Q(text__icontains=word)
                     topic_q |= Q(tags__name__icontains=word)
-            if topic_q:
-                adicionar(_qs(disc_q & topic_q if disc_q else topic_q)[:pool])
+
+        # Esgota a banca do edital antes de passar para a Nexus
+        for ids in ([None] if bancas is None else bancas):
+            if ids is not None and not ids:
+                continue
+            banca_q = Q() if ids is None else Q(banca_id__in=ids)
+
+            if disciplina_atualidades(disc_name):
+                if len(results) < needed:
+                    adicionar(_qs(banca_q & Q(discipline__name__icontains='atualidade',
+                                              ano__gte=_ano_minimo_atualidades())).order_by('-ano', 'id'))
+                continue
+
+            # 1. RAG via Knowledge Base (PgVector ou coseno)
+            if len(results) < needed and self._kb and self._kb.available:
+                semantic = self._kb.search(
+                    discipline  = disc_name,
+                    topics      = topics,
+                    needed      = pool,
+                    exclude_ids = found_ids,
+                    banca_ids   = ids,
+                )
+                adicionar([q for q in semantic if len(q.options.all()) == n_alt])
+
+            # 2. ORM - questões da disciplina
+            if por_nome and len(results) < needed:
+                adicionar(_qs(banca_q & Q(discipline__name__icontains=disc_name))[:pool])
+
+            # 3. ORM - palavras-chave dos tópicos
+            if topic_q and len(results) < needed:
+                adicionar(_qs(banca_q & disc_q & topic_q)[:pool])
 
         return results[:needed]
 
@@ -1733,6 +1790,26 @@ Conteúdo programático da disciplina:
 Tópicos JÁ ABORDADOS (NÃO repita):
 {covered_topics}
 """
+
+
+# Atualidades como tópico de outra disciplina (ex.: "Conhecimentos Gerais"), que é
+# gerada: a IA não consulta notícias, então só usa fatos que conhece bem.
+_GEN_ATUALIDADES = """
+Regras para ATUALIDADES (hoje é {hoje}):
+- Crie questões novas sobre fatos e temas recentes de relevância nacional ou internacional: política,
+  economia, sociedade, ciência, tecnologia, meio ambiente, saúde e cultura, dentro do conteúdo do edital
+- Use apenas fatos reais que você conhece com certeza. Nunca invente acontecimento, número, lei, data ou nome
+- Situe o fato no tempo pelo ano, só quando tiver certeza dele. Mês, percentual, valor e placar de votação ficam
+  de fora se houver qualquer dúvida. Não use "atual", "atualmente", "recentemente" ou "neste ano"
+- Confira se o enunciado não se contradiz (ex.: dizer que um índice "subiu" e que "já vinha sendo mantido")
+- Não pergunte quem ocupa um cargo hoje nem o valor vigente de um índice: isso pode ter mudado
+- Na falta de fatos recentes seguros, cobre causas, conceitos e consequências de temas que seguem em debate
+"""
+
+
+def _hoje() -> str:
+    from django.utils import timezone
+    return timezone.localdate().strftime('%d/%m/%Y')
 
 
 _MD_BOLD = re.compile(r'\*\*(.+?)\*\*|__(.+?)__', re.DOTALL)
@@ -1854,6 +1931,8 @@ class QuestionGeneratorAgent:
                 n_alt          = ctx.num_alternativas,
                 letras         = ', '.join('ABCDE'[:ctx.num_alternativas]),
             )
+            if any(disciplina_atualidades(t) for t in topics):
+                prompt += _GEN_ATUALIDADES.format(hoje=_hoje())
 
             try:
                 result: QuestionsBatch = _run_agent(agent, prompt, QuestionsBatch)
@@ -1969,6 +2048,8 @@ Avalie cada questão e reprove se houver:
 - Distratores obviamente incorretos (qualidade baixa)
 - Enunciado confuso ou mal formulado
 - Gabarito incorreto
+- Fato, data, número ou lei que você sabe estar errado, ou enunciado que se contradiz
+  (não reprove só porque o fato é recente ou você não o conhece)
 
 Aprove questões corretas, claras e bem formuladas. Seja criterioso mas justo.
 """
@@ -2075,10 +2156,10 @@ def _texto_chave(texto) -> str:
     return ' '.join((texto or '').lower().split())
 
 
-def _enunciado_ocupado(q) -> bool:
+def _enunciado_ocupado(q, bancas: set) -> bool:
     """
     O enunciado gerado já está no banco numa questão que não serve para este
-    simulado (inativa ou com outro nº de alternativas). Como o enunciado é único,
+    simulado (inativa, de outra banca ou com outro nº de alternativas). Como o enunciado é único,
     a gerada não pode ser salva: conta como falta e outra é gerada no lugar.
     """
     from quizzes.enunciado import remover_alternativas_do_enunciado
@@ -2088,7 +2169,8 @@ def _enunciado_ocupado(q) -> bool:
     texto = remover_alternativas_do_enunciado((q.get('text') or '').strip(), opcoes)
     existente = questoes_com_enunciado(texto).prefetch_related('options').first()
     return existente is not None and not (
-        existente.is_active and len(existente.options.all()) == len(opcoes)
+        existente.is_active and existente.banca_id in bancas
+        and len(existente.options.all()) == len(opcoes)
     )
 
 
@@ -2101,6 +2183,7 @@ def deduplicar(ctx: AgentContext) -> None:
     """
     vistos_ids: set = set()
     vistos_txt: set = set()
+    bancas = set().union(*_bancas_do_simulado(ctx))
     for d in ctx.disciplines:
         name = (d.get('name') or '').strip()
         banco = []
@@ -2120,7 +2203,7 @@ def deduplicar(ctx: AgentContext) -> None:
         geradas = []
         for q in ctx.validated.get(name) or []:
             chave = _texto_chave(q.get('text') if isinstance(q, dict) else getattr(q, 'text', ''))
-            if not chave or chave in vistos_txt or _enunciado_ocupado(q):
+            if not chave or chave in vistos_txt or _enunciado_ocupado(q, bancas):
                 continue
             vistos_txt.add(chave)
             geradas.append(q)
@@ -2367,6 +2450,7 @@ class AssemblerAgent:
                 ' '.join(filter(None, [ctx.concurso, ctx.analysis.get('orgao', '')])),
             )
             banca_obj  = self._get_or_create_banca(ctx.banca_name, ctx.banca_sigla, slugify)
+            bancas     = set().union(*_bancas_do_simulado(ctx))
 
             all_questions: list = []
             disc_summary:  list = []
@@ -2387,7 +2471,7 @@ class AssemblerAgent:
 
                 saved_gen: list = []
                 for q_data in (ctx.validated.get(name) or []):
-                    saved = self._save_question(q_data, disc_obj, nature_obj, banca_obj, user)
+                    saved = self._save_question(q_data, disc_obj, nature_obj, banca_obj, user, bancas)
                     if saved and saved.id not in used_ids:
                         saved_gen.append(saved)
                         used_ids.add(saved.id)
@@ -2736,7 +2820,7 @@ class AssemblerAgent:
         return Tag.objects.create(name=name, slug=slug)
 
     @classmethod
-    def _save_question(cls, q: dict, disc_obj, nature_obj, banca_obj, user):
+    def _save_question(cls, q: dict, disc_obj, nature_obj, banca_obj, user, bancas: set | None = None):
         from django.utils.text import slugify as _slugify
         from quizzes.enunciado import remover_alternativas_do_enunciado
         from quizzes.models import Option, Question
@@ -2748,11 +2832,12 @@ class AssemblerAgent:
         existente = questoes_com_enunciado(text).prefetch_related('options').first()
         if existente:
             # Mesma questão já está no banco: reaproveita (antes voltava None e a
-            # disciplina ficava com menos questões que o edital). Inativa ou com outro
-            # nº de alternativas não serve, e o enunciado não se repete no banco:
+            # disciplina ficava com menos questões que o edital). Inativa, de outra
+            # banca ou com outro nº de alternativas não serve, e o enunciado não se repete no banco:
             # deduplicar() já tirou esses casos e o GapFiller gerou outra no lugar.
             n_opts = len((q.get('options') or []))
-            if existente.is_active and len(existente.options.all()) == n_opts:
+            banca_ok = bancas is None or existente.banca_id in bancas
+            if existente.is_active and banca_ok and len(existente.options.all()) == n_opts:
                 return existente
             return None
         question = Question.objects.create(

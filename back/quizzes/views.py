@@ -18,7 +18,7 @@ from .models import (
     Discipline, QuizNature, Participation, UserAnswer, Option, Tag, Banca, QuizInvite,
     Notification, UserQuizShortcut, GlobalNotice, GlobalNoticeDismiss, ScoringRule,
 )
-from .unicidade import COM_ACENTO, SEM_ACENTO
+from .unicidade import COM_ACENTO, SEM_ACENTO, q_banca_nexus
 from .serializers import (
     QuizSerializer, QuizCreateSerializer, QuizPatchSerializer,
     QuizLocalitySerializer, QuizLocalityInputSerializer,
@@ -124,7 +124,7 @@ class QuizListCreateView(APIView):
 
         # ── Verifica disponibilidade de questões por disciplina ────────────
         errors = []
-        banca_q = Q() if banca_obj is None else (Q(banca=banca_obj) | Q(banca__isnull=True))
+        banca_q = Q() if banca_obj is None else (Q(banca=banca_obj) | q_banca_nexus() | Q(banca__isnull=True))
         for disc_item in discs:
             disc_id  = disc_item['discipline_id']
             required = disc_item['question_count']
@@ -430,8 +430,8 @@ class QuizValidateView(APIView):
         except (Banca.DoesNotExist, Exception):
             return Response({'detail': 'Banca inválida.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Mesma regra do POST /api/simulados/: questões da banca ou sem banca.
-        banca_q = Q(banca=banca_obj) | Q(banca__isnull=True)
+        # Mesma regra do POST /api/simulados/: questões da banca, da banca Nexus ou sem banca.
+        banca_q = Q(banca=banca_obj) | q_banca_nexus() | Q(banca__isnull=True)
 
         results = []
         valid   = True

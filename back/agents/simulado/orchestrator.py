@@ -35,6 +35,7 @@ from agents.simulado.agents import (
     RequirementsExtractorAgent,
     ScheduleExtractorAgent,
     ValidatorAgent,
+    conferir_atualidades,
     faltas_por_disciplina,
 )
 from agents.simulado.knowledge import QuestionKnowledgeBase
@@ -304,6 +305,7 @@ class SimuladoOrchestrator:
         mode = 'semântica' if self._kb.available else 'keyword'
         self._emit(pct_s, f'{msg} (modo {mode})', phase)
         ctx = BankSearchAgent(self._kb).run(ctx)
+        conferir_atualidades(ctx)
         self._emit(
             pct_e,
             f'Banco: {ctx.total_found_in_bank} questão(ões) encontrada(s). '
