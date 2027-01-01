@@ -8,6 +8,7 @@ from . import relatorio_desempenho
 urlpatterns = [
     # ── Quiz CRUD ─────────────────────────────────────────────────────────────
     path('stats/',    views.QuizStatsView.as_view(),    name='quiz-stats'),
+    path('stats/painel/', views.PainelStatsView.as_view(), name='painel-stats'),
     path('',          views.QuizListCreateView.as_view(), name='quiz-list-create'),
 
     path('validate/', views.QuizValidateView.as_view(), name='quiz-validate'),

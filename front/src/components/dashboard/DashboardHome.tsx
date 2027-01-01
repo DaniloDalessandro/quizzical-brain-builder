@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BarChart2, BookOpen, Brain, Building2, CalendarDays,
+  BookOpen, Brain, Building2, CalendarDays,
   GraduationCap, HelpCircle, LayoutGrid, List, Play,
-  Tag, Trophy, Users, ArrowRight, ExternalLink, Layers,
-  CheckCircle2, Mail, TrendingUp,
+  Tag, ArrowRight, ExternalLink, Layers,
+  CheckCircle2, Mail,
 } from 'lucide-react';
 import { DashboardSkeleton } from '@/components/loading';
 import { useAuth } from '@/hooks/useAuth';
@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import ParticipationConfirmDialog from '@/components/quiz/ParticipationConfirmDialog';
 import { QuizActionsMenu } from '@/components/quiz/QuizActionsMenu';
-import { SystemActionsTable } from '@/components/dashboard/SystemActionsTable';
+import { AdminStatsCards } from '@/components/dashboard/AdminStatsCards';
 import { cn } from '@/lib/utils';
 
 import { API } from '@/lib/api';
@@ -168,7 +168,6 @@ export default function DashboardHome() {
   useEffect(() => { document.title = 'NexusIA | Dashboard'; }, []);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({ total_quizzes: 0, active_quizzes: 0, active_participants: 0 });
   const [participantStats, setParticipantStats] = useState({ meus: 0, pendingInvites: 0, completed: 0, avgPct: 0 });
   const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
 
@@ -177,47 +176,36 @@ export default function DashboardHome() {
   }, [authLoading, user, router]);
 
   useEffect(() => {
-    if (!user) return;
+    // O painel do administrador carrega os próprios totais (AdminStatsCards).
+    if (!user || isAdmin) return;
     setLoading(true);
 
-    if (isAdmin) {
-      Promise.all([
-        fetch(`${API}/simulados/stats/`, { credentials: 'include' }).then(r => r.json()).catch(() => ({})),
-        fetch(`${API}/simulados/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
-      ]).then(([s, q]) => {
-        if (s?.total_quizzes !== undefined) setStats(s);
-        setQuizzes(Array.isArray(q) ? q : []);
-      }).catch((err) => {
-        console.error('Erro ao carregar dados do dashboard:', err);
-      }).finally(() => setLoading(false));
-    } else {
-      Promise.all([
-        fetch(`${API}/simulados/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
-        fetch(`${API}/simulados/meus/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
-        fetch(`${API}/simulados/my-invites/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
-      ]).then(([q, meus, invites]) => {
-        // "Simulados Disponíveis": sem os já encerrados (a tela /simulados mostra
-        // todos, com o selo "Encerrado").
-        const agora = Date.now();
-        const disponiveis = (Array.isArray(q) ? q : []).filter((x: any) =>
-          x?.is_indeterminate || !x?.end_date || new Date(x.end_date).getTime() > agora,
-        );
-        setQuizzes(disponiveis);
-        const meusArr = Array.isArray(meus) ? meus : [];
-        const invArr = Array.isArray(invites) ? invites : [];
-        const completed = meusArr.filter((m: any) => m?.my_last_participation);
-        const totalPct = completed.reduce((acc: number, m: any) => acc + (m?.my_last_participation?.percentage ?? 0), 0);
-        const pendingInvites = invArr.filter((i: any) => i.status === 'pending').length;
-        setParticipantStats({
-          meus: meusArr.length,
-          pendingInvites,
-          completed: completed.length,
-          avgPct: completed.length > 0 ? Math.round(totalPct / completed.length) : 0,
-        });
-      }).catch((err) => {
-        console.error('Erro ao carregar dados do dashboard:', err);
-      }).finally(() => setLoading(false));
-    }
+    Promise.all([
+      fetch(`${API}/simulados/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
+      fetch(`${API}/simulados/meus/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
+      fetch(`${API}/simulados/my-invites/`, { credentials: 'include' }).then(r => r.json()).catch(() => []),
+    ]).then(([q, meus, invites]) => {
+      // "Simulados Disponíveis": sem os já encerrados (a tela /simulados mostra
+      // todos, com o selo "Encerrado").
+      const agora = Date.now();
+      const disponiveis = (Array.isArray(q) ? q : []).filter((x: any) =>
+        x?.is_indeterminate || !x?.end_date || new Date(x.end_date).getTime() > agora,
+      );
+      setQuizzes(disponiveis);
+      const meusArr = Array.isArray(meus) ? meus : [];
+      const invArr = Array.isArray(invites) ? invites : [];
+      const completed = meusArr.filter((m: any) => m?.my_last_participation);
+      const totalPct = completed.reduce((acc: number, m: any) => acc + (m?.my_last_participation?.percentage ?? 0), 0);
+      const pendingInvites = invArr.filter((i: any) => i.status === 'pending').length;
+      setParticipantStats({
+        meus: meusArr.length,
+        pendingInvites,
+        completed: completed.length,
+        avgPct: completed.length > 0 ? Math.round(totalPct / completed.length) : 0,
+      });
+    }).catch((err) => {
+      console.error('Erro ao carregar dados do dashboard:', err);
+    }).finally(() => setLoading(false));
   }, [user, isAdmin]);
 
   if (authLoading || !user) {
@@ -234,38 +222,7 @@ export default function DashboardHome() {
 
         {/* Stats */}
         {isAdmin ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <Card className="bg-gradient-to-br from-primary/10 to-primary/5 border-primary/20">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium">Total de Simulados</CardTitle>
-                <BarChart2 className="h-5 w-5 text-primary" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold">{stats.total_quizzes}</div>
-                <p className="text-xs text-muted-foreground">simulados cadastrados</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-gradient-to-br from-accent/10 to-accent/5 border-accent/20">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium">Simulados Ativos</CardTitle>
-                <Trophy className="h-5 w-5 text-accent" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold">{stats.active_quizzes}</div>
-                <p className="text-xs text-muted-foreground">publicados e disponíveis</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-gradient-to-br from-green-500/10 to-green-500/5 border-green-500/20">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium">Usuários Ativos</CardTitle>
-                <Users className="h-5 w-5 text-green-500" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold">{stats.active_participants}</div>
-                <p className="text-xs text-muted-foreground">participantes em simulados</p>
-              </CardContent>
-            </Card>
-          </div>
+          <AdminStatsCards />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <Card className="bg-gradient-to-br from-primary/10 to-primary/5 border-primary/20">
@@ -388,9 +345,6 @@ export default function DashboardHome() {
               )}
             </div>
           </section>
-
-        {/* System audit log - admin only */}
-        {isAdmin && <SystemActionsTable />}
 
         {/* Quizzes disponíveis - non-admin users */}
         {!isAdmin && (
