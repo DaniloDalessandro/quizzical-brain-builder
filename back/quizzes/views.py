@@ -18,6 +18,7 @@ from .models import (
     Discipline, QuizNature, Participation, UserAnswer, Option, Tag, Banca, QuizInvite,
     Notification, UserQuizShortcut, GlobalNotice, GlobalNoticeDismiss, ScoringRule,
 )
+from .painel import totais_painel
 from .unicidade import COM_ACENTO, SEM_ACENTO, q_banca_nexus
 from .serializers import (
     QuizSerializer, QuizCreateSerializer, QuizPatchSerializer,
@@ -73,6 +74,14 @@ class QuizStatsView(APIView):
             'active_quizzes':      Quiz.objects.filter(status='published').count(),
             'active_participants': Participation.objects.values('user').distinct().count(),
         })
+
+
+class PainelStatsView(APIView):
+    """GET /api/simulados/stats/painel/ – totais dos cards do painel do administrador."""
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        return Response(totais_painel())
 
 
 # ─── Simulados ────────────────────────────────────────────────────────────────
