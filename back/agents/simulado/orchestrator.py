@@ -39,6 +39,7 @@ from agents.simulado.agents import (
     faltas_por_disciplina,
 )
 from agents.simulado.knowledge import QuestionKnowledgeBase
+from agents.simulado.materias import MateriaAgent
 from agents.tools.embeddings import EmbeddingService
 from agents.tools.pdf import PDFTool
 
@@ -126,7 +127,8 @@ class SimuladoOrchestrator:
        3. RequirementsExtractorAgent - extrai vagas/salários/datas/links
        4. ScheduleExtractorAgent     - extrai cronograma completo
        5. BancaStyleAgent            - carrega perfil da banca
-       6. BankSearchAgent            - busca questões no banco (RAG/cosine)
+       6. MateriaAgent               - separa "Conhecimentos Específicos" por matéria
+           BankSearchAgent            - busca questões no banco (RAG/cosine)
        7. QuestionGeneratorAgent     - gera questões para lacunas
        8. ValidatorAgent             - valida estrutura
        9. PedagogicalReviewerAgent   - revisão pedagógica
@@ -304,6 +306,7 @@ class SimuladoOrchestrator:
         pct_s, pct_e, phase, msg = self._PHASES[5]
         mode = 'semântica' if self._kb.available else 'keyword'
         self._emit(pct_s, f'{msg} (modo {mode})', phase)
+        ctx = MateriaAgent().run(ctx)
         ctx = BankSearchAgent(self._kb).run(ctx)
         conferir_atualidades(ctx)
         self._emit(

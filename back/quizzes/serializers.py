@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 from .models import Quiz, Question, Option, Discipline, QuizNature, QuizQuestion, QuizDiscipline, QuizLocality, Tag, Banca, QuizInvite, Notification, UserQuizShortcut, GlobalNotice, ScoringRule
+from .disciplina_generica import MENSAGEM_DISCIPLINA_GENERICA, nome_generico
 from .enunciado import remover_alternativas_do_enunciado
 from .unicidade import (
     BANCA_REPETIDA, CONSTRAINT_BANCA, CONSTRAINT_ENUNCIADO, ENUNCIADO_REPETIDO,
@@ -111,6 +112,14 @@ class QuestionCreateSerializer(serializers.ModelSerializer):
             'nature', 'discipline', 'banca', 'tags', 'concurso', 'ano',
             'text', 'type', 'is_active', 'order_index', 'options', 'remover_imagem',
         ]
+
+    def validate_discipline(self, value):
+        nome  = getattr(value, 'name', None) or getattr(value, 'nome', '')
+        atual = getattr(getattr(self, 'instance', None), 'discipline_id', None)
+        # A questão antiga que já está no bloco pode ser editada sem trocar a disciplina
+        if nome_generico(nome) and (atual is None or getattr(value, 'pk', None) != atual):
+            raise serializers.ValidationError(MENSAGEM_DISCIPLINA_GENERICA.format(nome=nome))
+        return value
 
     def validate_options(self, value):
         existentes = set()
