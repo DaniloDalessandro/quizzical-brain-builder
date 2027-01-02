@@ -19,17 +19,22 @@ const faqs = [
   {
     question: 'O que está incluído no plano gratuito?',
     answer:
-      'O plano gratuito permite criar e participar de quizzes interativos ao vivo, acessar gabaritos comentados, visualizar rankings e acompanhar sua evolução. É gratuito para sempre, sem limite de tempo.',
+      'Você cria e joga quizzes ao vivo, vê a explicação das questões, os rankings e o histórico dos seus quizzes. É gratuito para sempre, sem cartão de crédito.',
   },
   {
     question: 'O que exige assinatura?',
     answer:
-      'Simulados personalizados e os recursos de inteligência artificial (geração de questões, análise de desempenho por IA) estão disponíveis apenas nos planos pagos. Quizzes e funcionalidades básicas são sempre gratuitos.',
+      'Os simulados, o plano de estudos e os recursos de inteligência artificial para estudar fazem parte dos planos pagos. Vale também para quem é convidado para um simulado. Os quizzes ao vivo são sempre gratuitos.',
   },
   {
     question: 'O sistema possui simulados e quizzes?',
     answer:
       'Sim. O NexusIA oferece dois módulos distintos: Simulados (provas com tempo, questões e gabarito, ideais para estudo individual e em grupo) e Quizzes ao vivo (sessões interativas em tempo real com ranking instantâneo, ideais para desafiar colegas e testar conhecimentos de forma dinâmica).',
+  },
+  {
+    question: 'Como funciona o simulado a partir do edital?',
+    answer:
+      'Envie o edital em PDF e escolha o cargo. A IA segue as disciplinas e o número de questões da prova e usa questões da banca do edital e da NEXUS. As que faltarem são criadas no estilo da banca. Em Conhecimentos Específicos, entram só as matérias do seu cargo.',
   },
   {
     question: 'Preciso pagar para começar?',
@@ -44,12 +49,22 @@ const faqs = [
   {
     question: 'Como participo de um quiz?',
     answer:
-      'Para participar de um quiz ao vivo, você precisa estar cadastrado na plataforma. O criador do quiz compartilha um código de acesso; basta acessar "Meus Quizzes" e clicar em "Ingressar com Código". Você pode também ser convidado diretamente pelo organizador.',
+      'Para participar de um quiz ao vivo, você precisa estar cadastrado na plataforma. O criador do quiz compartilha um código de acesso; basta acessar "Meus Quizzes", clicar em "Ingressar com Código" e digitar os 6 números. O organizador também pode convidar você diretamente.',
+  },
+  {
+    question: 'Quais são as formas de pagamento?',
+    answer:
+      'Cartão de crédito ou Pix. No cartão, a assinatura renova automaticamente até você cancelar. No Pix, você paga o período uma única vez, sem renovação automática.',
   },
   {
     question: 'Posso cancelar a assinatura?',
     answer:
-      'Sim. Você pode cancelar a assinatura a qualquer momento. Após o cancelamento, seu acesso aos recursos premium permanece ativo até o fim do período já pago. Após isso, sua conta volta automaticamente ao plano gratuito.',
+      'Sim, a qualquer momento. O acesso continua até o fim do período já pago e, depois disso, sua conta volta ao plano gratuito.',
+  },
+  {
+    question: 'Tenho um voucher. Como uso?',
+    answer:
+      'Entre na sua conta, abra o menu do perfil e clique em "Inserir voucher". O código libera o Premium pelo período dele e só pode ser usado uma vez.',
   },
 ];
 
