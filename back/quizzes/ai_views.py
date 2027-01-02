@@ -31,6 +31,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import perm_required
 
+from .disciplina_generica import MENSAGEM_DISCIPLINA_GENERICA, nome_generico
 from .models import Banca, Discipline, Option, Question, QuizNature, ScoringRule, Tag
 from .unicidade import CONSTRAINT_ENUNCIADO, achar_banca, banca_nexus, questoes_com_enunciado, sigla_livre, sigla_no_nome
 
@@ -909,7 +910,8 @@ Para cada questão retorne um objeto JSON com EXATAMENTE estes campos:
 - type            : "multiple_choice" | "true_false"
 - options         : lista de alternativas - [{{"text":"...", "is_correct":false, "letter":"A"}}]
 - correct_answer  : letra/texto da resposta correta (ou null)
-- discipline      : disciplina/matéria (ou "Não identificado")
+- discipline      : matéria cobrada na questão (ou "Não identificado"). Se a prova só trouxer o bloco
+                    "Conhecimentos Específicos" ou "Conhecimentos Gerais", informe a matéria pelo conteúdo da questão
 - banca           : banca organizadora (ou "Não identificado")
 - nature          : tipo/natureza da prova - ex: "ENEM", "Concurso Público", "Seletivo", "Vestibular", "OAB" (não colocar matéria ou legislação)
 - tags            : lista de strings com palavras-chave relevantes
@@ -1565,7 +1567,10 @@ class AiQuestionConfirmView(APIView):
         if q_type not in self._VALID_TYPES:
             q_type = 'multiple_choice'
 
-        discipline = self._get_or_create_discipline(q.get('discipline', ''))
+        nome_disc = (q.get('discipline') or '').strip()
+        if nome_generico(nome_disc):
+            raise ValueError(MENSAGEM_DISCIPLINA_GENERICA.format(nome=nome_disc))
+        discipline = self._get_or_create_discipline(nome_disc)
         nature     = self._get_or_create_nature(q.get('nature', ''))
         banca      = self._get_or_create_banca(q.get('banca', '')) or banca_nexus()
 

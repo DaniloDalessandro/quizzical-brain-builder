@@ -1426,8 +1426,22 @@ def _radicais(texto: str) -> set[str]:
 
 
 def disciplina_generica(nome: str) -> bool:
-    """'Conhecimentos Específicos', 'Conhecimentos Gerais': o nome não diz o conteúdo."""
-    return not _disc_words(nome)
+    """'Conhecimentos Específicos (do Cargo)', 'Conhecimentos Gerais': o nome não diz o conteúdo."""
+    from quizzes.disciplina_generica import nome_generico
+    return nome_generico(nome) or not _disc_words(nome)
+
+
+def cotas(total: int, pesos: list[int]) -> list[int]:
+    """Divide `total` na proporção dos pesos; o que sobra vai para as maiores frações."""
+    soma = sum(pesos)
+    if total <= 0 or soma <= 0:
+        return [0] * len(pesos)
+    exatas = [total * p / soma for p in pesos]
+    partes = [int(e) for e in exatas]
+    ordem  = sorted(range(len(pesos)), key=lambda i: partes[i] - exatas[i])
+    for i in ordem[:total - sum(partes)]:
+        partes[i] += 1
+    return partes
 
 
 def disciplina_local(nome: str, lugares: str = '') -> bool:
@@ -1587,8 +1601,9 @@ class BankSearchAgent:
 
     Toda questão encontrada passa pelo filtro de relevância: tem que casar com o
     conteúdo programático da disciplina e não citar outro município/órgão.
-    Disciplinas locais (legislação municipal, realidade regional) e genéricas sem
-    tópicos não usam o banco: o que faltar é gerado.
+    Disciplinas locais (legislação municipal, realidade regional) não usam o banco:
+    o que faltar é gerado. Blocos genéricos ("Conhecimentos Específicos") usam o
+    banco pelas matérias que o MateriaAgent separou; sem matérias, são gerados.
     """
     name = 'BankSearchAgent'
 
@@ -1612,8 +1627,15 @@ class BankSearchAgent:
 
             # Genérica ("Conhecimentos Específicos"): o nome é igual para todos os
             # cargos e o banco trazia contabilidade para Agente Administrativo
-            # (reteste 2, 07/12/2026). Essas questões são sempre geradas.
+            # (reteste 2, 07/12/2026). Sem matérias, são sempre geradas.
+            # Com as matérias do cargo (MateriaAgent), a busca é em cada matéria.
             atualidades = disciplina_atualidades(name)
+            if disc.get('materias') and not atualidades:
+                found = self._search_materias(disc['materias'], bancas, needed, used_ids,
+                                              n_alt=ctx.num_alternativas, lugares=lugares)
+                used_ids.update(q.id for q in found)
+                ctx.bank_found[name] = found
+                continue
             if not atualidades and (disciplina_local(name, lugares) or disciplina_generica(name)):
                 log.info('bank_search_pulado', job_id=ctx.job_id, discipline=name,
                          motivo='local' if disciplina_local(name, lugares) else 'generica')
@@ -1631,12 +1653,35 @@ class BankSearchAgent:
                  needed=ctx.total_needed, gap=ctx.gap)
         return ctx
 
+    def _search_materias(self, materias: list[dict], bancas: list[set], needed: int, used_ids: set,
+                         n_alt: int, lugares: str) -> list:
+        """
+        Busca o bloco matéria por matéria. Cada uma tem uma cota pelo nº de tópicos
+        do edital: a matéria com muita questão no banco não toma o lugar das outras,
+        e o que faltar em cada uma é gerado.
+        """
+        found: list = []
+        usados = set(used_ids)
+        for m, cota in zip(materias, cotas(needed, [len(m['topics']) for m in materias])):
+            achadas: list = []
+            if cota and not disciplina_local(m['name'], lugares):
+                achadas = self._search_disc(m['name'], m['topics'], bancas, cota, usados,
+                                            n_alt=n_alt, lugares=lugares, exata=True)
+            usados.update(q.id for q in achadas)
+            found.extend(achadas)
+            m['cota'], m['achadas'] = cota, len(achadas)
+        return found
+
     @staticmethod
-    def aceita(q, disc_name: str, topics: list[str], lugares: str) -> bool:
+    def aceita(q, disc_name: str, topics: list[str], lugares: str, exata: bool = False) -> bool:
         texto = _texto_para_relevancia(q)
         if lugares and cita_outro_lugar(getattr(q, 'text', '') or '', lugares):
             return False
-        if not mesma_disciplina_do_banco(disc_name, _nome_disciplina(q)):
+        if exata:
+            # Matéria do catálogo: "Direito Administrativo" não aceita "Direito Civil"
+            if _norm_nome(disc_name) != _norm_nome(_nome_disciplina(q)):
+                return False
+        elif not mesma_disciplina_do_banco(disc_name, _nome_disciplina(q)):
             return False
         if disciplina_atualidades(disc_name):
             # Fato recente não repete as palavras do conteúdo programático ("política, economia...")
@@ -1655,6 +1700,7 @@ class BankSearchAgent:
         used_ids:   set,
         n_alt:      int = 5,
         lugares:    str = '',
+        exata:      bool = False,       # disc_name é uma matéria do catálogo
     ) -> list:
         from django.db.models import Count, Q
         from quizzes.models import Question
@@ -1677,7 +1723,7 @@ class BankSearchAgent:
                 if q.id in found_ids:
                     continue
                 found_ids.add(q.id)
-                if not self.aceita(q, disc_name, topics, lugares):
+                if not self.aceita(q, disc_name, topics, lugares, exata):
                     continue
                 # Tema repetido (Lei 4.320 em 4 questões): fica de fora, o gerador cobre
                 texto = getattr(q, 'text', '') or ''
@@ -1710,8 +1756,12 @@ class BankSearchAgent:
         # Sem esse filtro a busca varria o banco inteiro: em HML, "Raciocínio
         # Lógico-Matemático" puxou questões de Python ("estruturas", "sequências").
         disc_q = Q()
-        for word in _disc_words(disc_name):
-            disc_q |= Q(discipline__name__icontains=word)
+        por_disc = Q(discipline__name__iexact=disc_name) if exata else Q(discipline__name__icontains=disc_name)
+        if exata:
+            disc_q = por_disc
+        else:
+            for word in _disc_words(disc_name):
+                disc_q |= Q(discipline__name__icontains=word)
         topic_q = Q()
         if disc_q or not por_nome:
             for topic in (topics or [])[:10]:
@@ -1744,7 +1794,7 @@ class BankSearchAgent:
 
             # 2. ORM - questões da disciplina
             if por_nome and len(results) < needed:
-                adicionar(_qs(banca_q & Q(discipline__name__icontains=disc_name))[:pool])
+                adicionar(_qs(banca_q & por_disc)[:pool])
 
             # 3. ORM - palavras-chave dos tópicos
             if topic_q and len(results) < needed:
@@ -1899,6 +1949,8 @@ class QuestionGeneratorAgent:
             gap = needed - len(ctx.bank_found.get(name) or [])
         if gap <= 0:
             return []
+        if disc.get('materias'):
+            return self._generate_materias(name, disc['materias'], ctx, gap)
 
         target     = gap + max(1, round(gap * _SURPLUS_PCT))
         all_qs:    list[dict] = []
@@ -1963,6 +2015,31 @@ class QuestionGeneratorAgent:
                 )
 
         return all_qs
+
+    def _generate_materias(self, bloco: str, materias: list[dict], ctx: AgentContext, gap: int) -> list[dict]:
+        """Gera o que falta em cada matéria do bloco e marca a matéria de cada questão."""
+        faltas = [max(0, m.get('cota', 0) - m.get('achadas', 0)) for m in materias]
+        partes = cotas(gap, faltas if sum(faltas) else [len(m['topics']) for m in materias])
+        pedidos = [(m, n) for m, n in zip(materias, partes) if n > 0]
+        erros: list[str] = []
+
+        def gerar(pedido):
+            m, n = pedido
+            try:
+                qs = self._generate_disc({'name': m['name'], 'topics': m['topics']}, ctx, gap=n)
+            except Exception as exc:
+                log.warning('generator_materia_error', discipline=bloco, materia=m['name'], error=str(exc)[:300])
+                erros.append(str(exc))
+                return []
+            return [{**q, 'materia': m['name']} for q in qs]
+
+        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as executor:
+            grupos = list(executor.map(gerar, pedidos))
+        if not any(grupos):
+            raise RuntimeError(f'Nenhuma questão gerada para "{bloco}"' + (f': {erros[0][:200]}' if erros else '.'))
+        # A cota de cada matéria primeiro; a folga vai no fim, só para repor as reprovadas
+        return ([q for (_, n), qs in zip(pedidos, grupos) for q in qs[:n]]
+                + [q for (_, n), qs in zip(pedidos, grupos) for q in qs[n:]])
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2471,7 +2548,10 @@ class AssemblerAgent:
 
                 saved_gen: list = []
                 for q_data in (ctx.validated.get(name) or []):
-                    saved = self._save_question(q_data, disc_obj, nature_obj, banca_obj, user, bancas)
+                    # Bloco genérico: a questão fica na matéria dela, não em "Conhecimentos Específicos"
+                    materia = q_data.get('materia') if isinstance(q_data, dict) else None
+                    disc_da_questao = self._get_or_create_discipline(materia, slugify) if materia else disc_obj
+                    saved = self._save_question(q_data, disc_da_questao, nature_obj, banca_obj, user, bancas)
                     if saved and saved.id not in used_ids:
                         saved_gen.append(saved)
                         used_ids.add(saved.id)
@@ -2647,6 +2727,7 @@ class AssemblerAgent:
 
     @classmethod
     def _get_or_create_discipline(cls, name: str, slugify_fn):
+        from quizzes.disciplina_generica import nome_generico
         from quizzes.models import Discipline
         name = (name or '').strip()[:100]
         if not name or name.lower() == 'não identificado':
@@ -2660,13 +2741,17 @@ class AssemblerAgent:
                 if _norm_nome(cand.name) == chave:
                     obj = cand
                     break
+        # O bloco do edital ("Conhecimentos Específicos") precisa existir para o simulado,
+        # mas fica inativo: não aparece para escolher no cadastro de questões.
+        bloco = nome_generico(name)
         if obj:
             if getattr(obj, 'deleted_at', None):
                 obj.deleted_at = None
-                obj.save(update_fields=['deleted_at'])
+                obj.is_active  = obj.is_active and not bloco
+                obj.save(update_fields=['deleted_at', 'is_active'])
             return obj
         slug = cls._unique_slug(Discipline.all_objects, slugify_fn(name)[:98])
-        return Discipline.objects.create(name=name, slug=slug)
+        return Discipline.objects.create(name=name, slug=slug, is_active=not bloco)
 
     @staticmethod
     def _get_or_create_nature(concurso_name: str):

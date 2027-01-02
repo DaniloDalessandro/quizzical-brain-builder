@@ -49,6 +49,17 @@ _GRUPOS_DESC = (
 )
 
 
+class MateriaDoBloco(BaseModel):
+    materia: str = Field(description="Nome exato da matéria do catálogo; nome usual e curto só se nenhuma servir")
+    topicos: list[int] = Field(default_factory=list, description="Números dos tópicos dessa matéria")
+
+
+class MateriasDoBloco(BaseModel):
+    """Conteúdo de um bloco genérico ("Conhecimentos Específicos") separado por matéria."""
+
+    materias: list[MateriaDoBloco] = Field(default_factory=list)
+
+
 class EditalAnalysis(BaseModel):
     """Estrutura completa extraída do edital pelo EditalReaderAgent."""
 
