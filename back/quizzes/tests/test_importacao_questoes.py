@@ -236,6 +236,7 @@ class TestValidacao:
         ({'formato': 'Dissertativa'}, 'Linha 2, formato: use Múltipla Escolha ou Verdadeiro / Falso'),
         ({'tipo': 'Inexistente'}, 'Linha 2, tipo: "Inexistente" não existe no cadastro'),
         ({'disciplina': 'Física'}, 'Linha 2, disciplina: "FÍSICA" não existe no cadastro'),
+        ({'disciplina': 'Conhecimentos Específicos'}, 'é um bloco do edital e muda de conteúdo a cada cargo'),
         ({'banca': ''}, 'Linha 2, banca: preencha o campo'),
         ({'concurso': ''}, 'Linha 2, concurso: preencha o campo'),
         ({'ano': ''}, 'Linha 2, ano: preencha o campo'),

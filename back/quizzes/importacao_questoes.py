@@ -20,6 +20,7 @@ from accounts.audit import log_action_direct
 from core.caixa_alta import caixa_alta
 from live_quiz.models import LiveQuizQuestion
 
+from .disciplina_generica import MENSAGEM_DISCIPLINA_GENERICA, nome_generico
 from .importacao_arquivos import COLUNAS_ALTERNATIVAS, LETRAS, LinhaArquivo, ler_arquivo
 from .models import (
     Banca, Discipline, ImportacaoQuestoes, Option, Question, QuizNature, QuizQuestion,
@@ -322,6 +323,9 @@ def _analisar_linha(linha: LinhaArquivo, catalogo: Catalogo, serializer):
     for tipo, campo in (('tipo', 'nature'), ('disciplina', 'discipline'), ('banca', 'banca')):
         if not texto(tipo):
             erros.add(tipo, 'preencha o campo')
+            continue
+        if tipo == 'disciplina' and nome_generico(texto(tipo)):
+            erros.add(tipo, MENSAGEM_DISCIPLINA_GENERICA.format(nome=texto(tipo)))
             continue
         obj = buscar(tipo, texto(tipo))
         if obj is not None:
